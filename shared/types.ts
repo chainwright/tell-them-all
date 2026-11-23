@@ -4,7 +4,7 @@
 /** How a message can reach one customer. */
 export type Channel = 'chat' | 'bot' | 'phone'
 
-export type CardKind = 'reply' | 'add_order'
+export type CardKind = 'reply' | 'add_order' | 'remind'
 
 export type CardStatus = 'pending' | 'later' | 'done' | 'failed'
 
@@ -31,9 +31,11 @@ export interface Card {
 export interface InboxResponse {
   shopConnected: boolean
   cards: Card[]
+  /** Open one-to-many updates (draft, counting down, sending). */
+  fanouts?: Fanout[]
 }
 
-export type CardAction = 'send' | 'later' | 'add_order'
+export type CardAction = 'send' | 'later' | 'add_order' | 'done'
 
 export interface ActionRequest {
   action: CardAction
@@ -48,4 +50,79 @@ export interface ActionResponse {
   /** Short line for the glasses, e.g. "Sent to Anna via chat". */
   message: string
   card?: Card
+}
+
+// ---- one-to-many updates ("batch shipped") ----
+
+export type FactKind = 'shipped' | 'delay' | 'sold_out' | 'back' | 'pickup_closed'
+
+export type RecipientStatus = 'pending' | 'sent' | 'failed' | 'not_sent' | 'skipped' | 'cancelled'
+
+export interface FanoutRecipient {
+  chatId: number
+  name: string
+  channel: Channel
+  /** Why this channel ("your chat", "shop bot", "quiet 24 h+, not on shop bot"). */
+  note: string
+  /** The exact text this person gets. */
+  text: string
+  /** Bought (has an open order) or asked (wrote about it, no order). */
+  why: 'bought' | 'asked'
+  /** Removed by the seller in the preview. */
+  skip: boolean
+  status: RecipientStatus
+  error?: string
+}
+
+export type FanoutStatus = 'draft' | 'scheduled' | 'sending' | 'sent' | 'cancelled' | 'later'
+
+export interface Fanout {
+  id: number
+  kind: FactKind
+  /** What the seller said, as heard. */
+  heard: string
+  /** e.g. "9 orders -> SHIPPED". */
+  headline: string
+  /** e.g. "7 bought + 1 asked = 8". */
+  arithmetic: string
+  /** e.g. "Send 9: 6 bot · 2 chat · 1 phone". */
+  split: string
+  status: FanoutStatus
+  /** Milliseconds left in the cancel window (status 'scheduled'). */
+  msLeft?: number
+  recipients: FanoutRecipient[]
+  createdAt: number
+  /** Accepted (Send tapped) to last message out, in ms; set once status is 'sent'. */
+  sendMs?: number
+}
+
+export type FanoutAction = 'send' | 'cancel' | 'skip' | 'unskip' | 'later' | 'remind'
+
+export interface FanoutActionRequest {
+  action: FanoutAction
+  clientActionId: string
+  /** For skip / unskip. */
+  chatId?: number
+}
+
+export interface FanoutActionResponse {
+  ok: boolean
+  message: string
+  fanout?: Fanout
+}
+
+export type VoicePurpose = 'fact' | 'reply'
+
+export interface VoiceEndResponse {
+  ok: boolean
+  /** What speech-to-text heard (empty if nothing). */
+  transcript: string
+  /** Short line for the glasses. */
+  message: string
+  /** Set when the phrase was a shop fact: the draft update to review. */
+  fanout?: Fanout
+  /** Seconds of audio received. */
+  seconds: number
+  /** Speech-to-text time in ms. */
+  sttMs: number
 }

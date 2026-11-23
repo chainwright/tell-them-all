@@ -83,6 +83,11 @@ export async function actOnCard(db: Db, bot: BotApi, cardId: number, req: Action
 }
 
 async function apply(db: Db, bot: BotApi, card: Card, req: ActionRequest, nowS: number): Promise<ActionResponse> {
+  if (req.action === 'done') {
+    db.prepare(`UPDATE cards SET status = 'done', updated_at = ? WHERE id = ?`).run(nowS, card.id)
+    return { ok: true, message: `Done: ${card.customer}`, card: getCard(db, card.id, nowS) }
+  }
+
   if (req.action === 'later') {
     db.prepare(`UPDATE cards SET status = 'later', updated_at = ? WHERE id = ?`).run(nowS, card.id)
     return { ok: true, message: `Later: ${card.customer}`, card: getCard(db, card.id, nowS) }

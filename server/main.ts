@@ -3,6 +3,7 @@ import { openDb } from './db.ts'
 import { createAppServer } from './http.ts'
 import { FakeBotApi, HttpBotApi, type BotApi } from './telegram/botApi.ts'
 import { loadCatalogue, makeOrderDetector } from './orders.ts'
+import { WhisperCppTranscriber, type Transcriber } from './voice/transcriber.ts'
 
 // Configuration comes only from the environment. Nothing here is ever printed.
 const env = process.env
@@ -25,6 +26,13 @@ const bot: BotApi = fake ? new FakeBotApi() : new HttpBotApi(token)
 const cataloguePath = env.CATALOGUE_PATH ?? (fake ? 'fixtures/catalogue.demo.json' : 'data/catalogue.json')
 const catalogue = existsSync(cataloguePath) ? loadCatalogue(cataloguePath) : []
 if (!catalogue.length) console.warn(`[server] no catalogue at ${cataloguePath}: order detection is off`)
+// Speech-to-text: whisper.cpp on this machine (see README "Voice"). Audio never leaves it.
+const whisperBin = env.WHISPER_CLI ?? 'vendor/whisper/bin/whisper-cli'
+const whisperModel = env.WHISPER_MODEL ?? 'vendor/whisper/models/ggml-small-q5_1.bin'
+let transcriber: Transcriber | undefined
+if (existsSync(whisperBin) && existsSync(whisperModel)) {
+  transcriber = new WhisperCppTranscriber({ bin: whisperBin, model: whisperModel, threads: Number(env.WHISPER_THREADS ?? 4) })
+} else console.warn('[server] whisper.cpp not found: voice is off (see README "Voice")')
 const db = openDb(env.DB_PATH ?? (fake ? ':memory:' : 'data/tell-them-all.sqlite'))
 
 const server = createAppServer({
@@ -35,6 +43,9 @@ const server = createAppServer({
   allowedOrigins: (env.ALLOWED_ORIGINS ?? 'http://127.0.0.1:5173,http://localhost:5173').split(',').map((s) => s.trim()),
   ingest: { detectOrder: makeOrderDetector(catalogue), botUsername: env.BOT_USERNAME ?? 'your_shop_bot' },
   devRoutes: fake,
+  catalogue,
+  transcriber,
+  sttLanguage: env.STT_LANGUAGE ?? 'en',
   log: (line) => console.log(`[server] ${line}`),
 })
 

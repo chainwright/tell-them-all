@@ -6,8 +6,20 @@ import { FakeBotApi } from './telegram/botApi.ts'
 import type { TgUpdate } from './telegram/types.ts'
 import { handleUpdate, type IngestOptions } from './ingest.ts'
 import { actOnCard, listInbox, shopConnected } from './cards.ts'
-import { listOrders } from './orders.ts'
-import type { ActionRequest, CardAction, InboxResponse } from '../shared/types.ts'
+import { listOrders, type CatalogueItem } from './orders.ts'
+import { FanoutService } from './fanout.ts'
+import { parseFact, sttPrompt } from './facts.ts'
+import { VoiceSessions, MAX_CHUNK_BYTES } from './voice/sessions.ts'
+import type { Transcriber } from './voice/transcriber.ts'
+import type {
+  ActionRequest,
+  CardAction,
+  FanoutAction,
+  FanoutActionRequest,
+  InboxResponse,
+  VoiceEndResponse,
+  VoicePurpose,
+} from '../shared/types.ts'
 
 export interface ServerOptions {
   db: Db
@@ -22,10 +34,25 @@ export interface ServerOptions {
   /** Extra routes for tests and the demo: inject updates, read what the fake bot sent. */
   devRoutes?: boolean
   log?: (line: string) => void
+  /** The seller's items and the words customers use (order detection, facts, STT prompt). */
+  catalogue?: CatalogueItem[]
+  /** Speech-to-text. Without one, voice requests answer "not set up". */
+  transcriber?: Transcriber
+  /** Language passed to speech-to-text ("en", "uk", "auto"). */
+  sttLanguage?: string
+  /** One-to-many updates; built from db + bot when not given. */
+  fanouts?: FanoutService
+  cancelWindowMs?: number
+}
+
+export interface AppServer extends Server {
+  fanouts: FanoutService
+  voice: VoiceSessions
 }
 
 const MAX_BODY = 64 * 1024
-const ACTIONS: CardAction[] = ['send', 'later', 'add_order']
+const ACTIONS: CardAction[] = ['send', 'later', 'add_order', 'done']
+const FANOUT_ACTIONS: FanoutAction[] = ['send', 'cancel', 'skip', 'unskip', 'later', 'remind']
 
 function safeEqual(a: string, b: string): boolean {
   const x = Buffer.from(a)
@@ -33,24 +60,56 @@ function safeEqual(a: string, b: string): boolean {
   return x.length === y.length && timingSafeEqual(x, y)
 }
 
-async function readJson(req: IncomingMessage): Promise<unknown> {
+async function readRaw(req: IncomingMessage, max: number): Promise<Buffer> {
   const chunks: Buffer[] = []
   let size = 0
   for await (const chunk of req) {
     size += (chunk as Buffer).length
-    if (size > MAX_BODY) throw Object.assign(new Error('body too large'), { status: 413 })
+    if (size > max) throw Object.assign(new Error('body too large'), { status: 413 })
     chunks.push(chunk as Buffer)
   }
-  if (size === 0) return {}
+  return Buffer.concat(chunks)
+}
+
+async function readJson(req: IncomingMessage): Promise<unknown> {
+  const raw = await readRaw(req, MAX_BODY)
+  if (raw.length === 0) return {}
   try {
-    return JSON.parse(Buffer.concat(chunks).toString('utf8'))
+    return JSON.parse(raw.toString('utf8'))
   } catch {
     throw Object.assign(new Error('bad json'), { status: 400 })
   }
 }
 
-export function createAppServer(opts: ServerOptions): Server {
+export function createAppServer(opts: ServerOptions): AppServer {
   const log = opts.log ?? (() => {})
+  const catalogue = opts.catalogue ?? []
+  const fanouts =
+    opts.fanouts ?? new FanoutService({ db: opts.db, bot: opts.bot, catalogue, cancelWindowMs: opts.cancelWindowMs, log })
+  fanouts.resume()
+  const voice = new VoiceSessions()
+
+  /** Speech-to-text, then (for a fact) the draft update. Audio is dropped after this. */
+  async function finishPhrase(heardText: string | null, pcm: Buffer | null, purpose: VoicePurpose, seconds: number): Promise<VoiceEndResponse> {
+    let transcript = heardText ?? ''
+    let sttMs = 0
+    if (pcm) {
+      if (!opts.transcriber) return { ok: false, transcript: '', message: 'Speech-to-text is not set up on the server.', seconds, sttMs }
+      if (seconds < 0.3) return { ok: false, transcript: '', message: "Didn't catch that. Hold and speak.", seconds, sttMs }
+      const t0 = performance.now()
+      transcript = await opts.transcriber.transcribe(pcm, { language: opts.sttLanguage ?? 'en', prompt: sttPrompt(catalogue, fanouts.customers()) })
+      sttMs = Math.round(performance.now() - t0)
+    }
+    log(`voice ${purpose}: ${seconds.toFixed(1)} s audio, stt ${sttMs} ms, heard ${transcript.length} chars`)
+    if (!transcript) return { ok: false, transcript, message: "Didn't catch that. Hold and speak.", seconds, sttMs }
+    if (purpose === 'reply') return { ok: true, transcript, message: `Heard: "${transcript}"`, seconds, sttMs }
+    const fact = parseFact(transcript, { catalogue, customers: fanouts.customers() })
+    if (!fact) {
+      return { ok: false, transcript, message: `Heard "${transcript}". Not an update I know. Try "batch shipped".`, seconds, sttMs }
+    }
+    const fanout = fanouts.create(fact)
+    return { ok: true, transcript, message: fanout.headline, fanout, seconds, sttMs }
+  }
 
   function cors(req: IncomingMessage, res: ServerResponse): void {
     const origin = req.headers.origin
@@ -101,6 +160,14 @@ export function createAppServer(opts: ServerOptions): Server {
       if (path === '/dev/sent' && req.method === 'GET') {
         return send(res, 200, { sent: opts.bot instanceof FakeBotApi ? opts.bot.sent : [] })
       }
+      // The simulator has no microphone: a test feeder finds the open session here and
+      // posts the PCM chunks to the same /api/voice route the glasses app uses.
+      if (path === '/dev/voice/latest' && req.method === 'GET') return send(res, 200, { sessionId: voice.latest() ?? null })
+      if (path === '/dev/fact' && req.method === 'POST') {
+        const body = (await readJson(req)) as { text?: string }
+        if (typeof body.text !== 'string') return send(res, 400, { ok: false })
+        return send(res, 200, await finishPhrase(body.text.slice(0, 500), null, 'fact', 0))
+      }
     }
 
     if (path.startsWith('/api/')) {
@@ -109,8 +176,41 @@ export function createAppServer(opts: ServerOptions): Server {
         if (typeof got !== 'string' || !safeEqual(got, opts.appKey)) return send(res, 401, { ok: false, message: 'Not paired' })
       }
       if (path === '/api/inbox' && req.method === 'GET') {
-        const body: InboxResponse = { shopConnected: shopConnected(opts.db), cards: listInbox(opts.db) }
+        const body: InboxResponse = { shopConnected: shopConnected(opts.db), cards: listInbox(opts.db), fanouts: fanouts.listOpen() }
         return send(res, 200, body)
+      }
+      if (path === '/api/voice' && req.method === 'POST') {
+        const body = (await readJson(req)) as { clientId?: unknown; purpose?: unknown; cardId?: unknown }
+        const purpose: VoicePurpose = body.purpose === 'reply' ? 'reply' : 'fact'
+        if (typeof body.clientId !== 'string' || !body.clientId) return send(res, 400, { ok: false, message: 'bad clientId' })
+        const cardId = typeof body.cardId === 'number' ? body.cardId : undefined
+        return send(res, 200, { ok: true, sessionId: voice.start(body.clientId.slice(0, 80), purpose, cardId) })
+      }
+      const vm = /^\/api\/voice\/([A-Za-z0-9_-]{6,40})\/(pcm|end)$/.exec(path)
+      if (vm && req.method === 'POST') {
+        if (vm[2] === 'pcm') {
+          const pcm = await readRaw(req, MAX_CHUNK_BYTES)
+          const r = voice.push(vm[1], Number(url.searchParams.get('seq') ?? -1), pcm)
+          return send(res, r.ok ? 200 : 409, r)
+        }
+        const v = voice.end(vm[1])
+        if (!v) return send(res, 404, { ok: false, message: 'No such recording' })
+        return send(res, 200, await finishPhrase(null, v.pcm, v.purpose, v.seconds))
+      }
+      const fm = /^\/api\/fanouts\/(\d+)(\/action)?$/.exec(path)
+      if (fm && !fm[2] && req.method === 'GET') {
+        const f = fanouts.get(Number(fm[1]))
+        return f ? send(res, 200, f) : send(res, 404, { ok: false })
+      }
+      if (fm && fm[2] && req.method === 'POST') {
+        const body = (await readJson(req)) as Partial<FanoutActionRequest>
+        if (!body.action || !FANOUT_ACTIONS.includes(body.action) || typeof body.clientActionId !== 'string' || !body.clientActionId) {
+          return send(res, 400, { ok: false, message: 'bad action' })
+        }
+        if (body.chatId !== undefined && typeof body.chatId !== 'number') return send(res, 400, { ok: false, message: 'bad chatId' })
+        const r = await fanouts.act(Number(fm[1]), { action: body.action, clientActionId: body.clientActionId.slice(0, 80), chatId: body.chatId })
+        log(`fanout ${fm[1]} ${body.action} -> ${r.ok ? 'ok' : 'fail'}`)
+        return send(res, 200, r)
       }
       if (path === '/api/orders' && req.method === 'GET') return send(res, 200, listOrders(opts.db))
       const m = /^\/api\/cards\/(\d+)\/action$/.exec(path)
@@ -135,12 +235,16 @@ export function createAppServer(opts: ServerOptions): Server {
     send(res, 404, { ok: false })
   }
 
-  return createServer((req, res) => {
+  const server = createServer((req, res) => {
     route(req, res).catch((err: unknown) => {
       const status = (err as { status?: number }).status ?? 500
       log(`error ${status}: ${err instanceof Error ? err.message : 'unknown'}`)
       if (!res.headersSent) send(res, status, { ok: false })
       else res.end()
     })
-  })
+  }) as AppServer
+  server.fanouts = fanouts
+  server.voice = voice
+  server.on('close', () => fanouts.stop())
+  return server
 }

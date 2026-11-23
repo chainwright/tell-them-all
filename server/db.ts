@@ -70,6 +70,43 @@ CREATE TABLE IF NOT EXISTS bot_subscribers (
   started_at INTEGER NOT NULL,
   start_payload TEXT
 );
+-- One-to-many updates ("batch shipped"). Times in milliseconds.
+CREATE TABLE IF NOT EXISTS fanouts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind TEXT NOT NULL,
+  heard TEXT NOT NULL,
+  fact TEXT NOT NULL,
+  headline TEXT NOT NULL,
+  arithmetic TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'draft',
+  send_at INTEGER,
+  accepted_at INTEGER,
+  finished_at INTEGER,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS fanout_recipients (
+  fanout_id INTEGER NOT NULL,
+  pos INTEGER NOT NULL,
+  chat_id INTEGER NOT NULL,
+  name TEXT NOT NULL,
+  channel TEXT NOT NULL,
+  note TEXT NOT NULL,
+  text TEXT NOT NULL,
+  why TEXT NOT NULL,
+  skip INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL,
+  error TEXT,
+  tg_message_id INTEGER,
+  sent_at INTEGER,
+  PRIMARY KEY (fanout_id, chat_id)
+);
+CREATE TABLE IF NOT EXISTS fanout_actions (
+  client_action_id TEXT PRIMARY KEY,
+  fanout_id INTEGER NOT NULL,
+  response TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
 -- Customers who replied STOP: no automated updates, on any channel.
 CREATE TABLE IF NOT EXISTS optouts (
   chat_id INTEGER PRIMARY KEY,

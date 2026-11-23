@@ -1,0 +1,544 @@
+// One fact -> the right list of people -> one exact message each. The seller reviews all of
+// them, taps Send, has 5 s to cancel, and from then on the server finishes the job by
+// itself: a WebView that reloads or a phone that locks does not stop it.
+import type { Db } from './db.ts'
+import type { BotApi } from './telegram/botApi.ts'
+import { TelegramApiError } from './telegram/botApi.ts'
+import { reachFor, splitLine } from './reach.ts'
+import { normalize, type CatalogueItem } from './orders.ts'
+import type { Customer, Fact } from './facts.ts'
+import type {
+  Channel,
+  Fanout,
+  FanoutActionRequest,
+  FanoutActionResponse,
+  FanoutRecipient,
+  FanoutStatus,
+  FactKind,
+  RecipientStatus,
+} from '../shared/types.ts'
+
+export const CANCEL_WINDOW_MS = 5000
+const ASK_WINDOW_S = 14 * 24 * 3600
+const MAX_429_RETRIES = 5
+
+// "has mine shipped?", "where is my order", "коли відправите?"
+const ASKED_ABOUT_ORDER =
+  / (has|did|is) (mine|my order|my parcel|it|my \w+) (shipped|ship|gone out|sent|on its way)| where('s| is) my (order|parcel|package|\w+)| when (will|does|do|is) (mine|my order|it|my \w+) | any news | (коли|когда) (відправите|відправлення|отправите|будет|буде)| (де|где) (моє|мій|мой|моя) /
+
+type Lang = 'en' | 'uk' | 'ru'
+// Ukrainian letters, or common Ukrainian words written without them ("Беру зелену вазу, оплатив").
+const UK_WORDS = / (дякую|вже|будь ласка|привіт|добрий|оплатив|сплатив|переказав|переказала|замовлення|коли) /
+function langOf(text: string): Lang {
+  if (/[іїєґІЇЄҐ]/.test(text) || UK_WORDS.test(normalize(text))) return 'uk'
+  if (/[а-яё]/i.test(text)) return 'ru'
+  return 'en'
+}
+
+const WHEN: Record<Lang, Record<string, string>> = {
+  en: {},
+  uk: {
+    Monday: 'в понеділок', Tuesday: 'у вівторок', Wednesday: 'в середу', Thursday: 'в четвер', Friday: "у п'ятницю",
+    Saturday: 'в суботу', Sunday: 'в неділю', tomorrow: 'завтра', 'next week': 'наступного тижня', 'at the weekend': 'на вихідних',
+  },
+  ru: {
+    Monday: 'в понедельник', Tuesday: 'во вторник', Wednesday: 'в среду', Thursday: 'в четверг', Friday: 'в пятницу',
+    Saturday: 'в субботу', Sunday: 'в воскресенье', tomorrow: 'завтра', 'next week': 'на следующей неделе', 'at the weekend': 'на выходных',
+  },
+}
+
+function list(items: string[]): string {
+  const u = [...new Set(items)]
+  return u.length <= 1 ? (u[0] ?? 'order') : `${u.slice(0, -1).join(', ')} and ${u[u.length - 1]}`
+}
+
+/** The exact message one person gets. Deterministic: same fact, same words. */
+export function messageFor(fact: Fact, name: string, lang: Lang, items: string[], tracking: string[]): string {
+  const what = items.length ? `your ${list(items)}` : 'your order'
+  const track = tracking.length ? ` Tracking: ${tracking.join(', ')}.` : ''
+  const whenEn = fact.when ? (/^[A-Z]/.test(fact.when) ? `on ${fact.when}` : fact.when) : ''
+  const whenL = fact.when ? (WHEN[lang][fact.when] ?? fact.when) : ''
+  switch (fact.kind) {
+    case 'shipped':
+      if (lang === 'uk') return `Привіт, ${name}! Ваше замовлення сьогодні відправлено.${track}`
+      if (lang === 'ru') return `Здравствуйте, ${name}! Ваш заказ сегодня отправлен.${track}`
+      return `Hi ${name}, ${what} shipped today!${track}`
+    case 'delay': {
+      if (lang === 'uk') return whenL ? `Привіт, ${name}! Вибачте, замовлення відправлю ${whenL}.` : `Привіт, ${name}! Вибачте, відправка трохи затримується. Напишу, щойно відправлю.`
+      if (lang === 'ru') return whenL ? `Здравствуйте, ${name}! Извините, заказ отправлю ${whenL}.` : `Здравствуйте, ${name}! Извините, отправка немного задерживается. Напишу, как только отправлю.`
+      const why = fact.reason ? `${fact.reason}, so ` : ''
+      const subject = items.length ? what : 'orders'
+      const verb = items.length ? 'ships' : 'ship'
+      return whenEn
+        ? `Hi ${name}, sorry - ${why}${subject} ${verb} ${whenEn}.`
+        : `Hi ${name}, sorry - ${why}${subject} ${items.length ? 'is' : 'are'} a little delayed. I'll write as soon as it ships.`
+    }
+    case 'sold_out':
+      if (lang === 'uk') return `Привіт, ${name}! На жаль, ${fact.item} вже розпродано. Написати, коли знову буде?`
+      if (lang === 'ru') return `Здравствуйте, ${name}! К сожалению, ${fact.item} уже распродано. Написать, когда снова будет?`
+      return `Hi ${name}, sorry - the ${fact.item} is sold out. Shall I tell you when it's back?`
+    case 'back': {
+      const left = fact.count ? ` (${fact.count} left)` : ''
+      if (lang === 'uk') return `Привіт, ${name}! ${fact.item} знову в наявності${left}. Відкласти для вас?`
+      if (lang === 'ru') return `Здравствуйте, ${name}! ${fact.item} снова в наличии${left}. Отложить для вас?`
+      return `Hi ${name}, the ${fact.item} is back in stock${left}. Shall I keep one for you?`
+    }
+    case 'pickup_closed':
+      if (lang === 'uk') return `Привіт, ${name}! Вибачте, сьогодні самовивозу не буде. Ваше замовлення чекає на вас.`
+      if (lang === 'ru') return `Здравствуйте, ${name}! Извините, сегодня самовывоза не будет. Ваш заказ вас ждёт.`
+      return `Hi ${name}, sorry - pickup is closed today. ${items.length ? `Your ${list(items)} will wait for you.` : 'Your order will wait for you.'}`
+  }
+}
+
+const LABEL: Record<FactKind, string> = {
+  shipped: 'SHIPPED',
+  delay: 'DELAYED',
+  sold_out: 'SOLD OUT',
+  back: 'BACK IN STOCK',
+  pickup_closed: 'PICKUP CLOSED',
+}
+
+interface Pick {
+  chatId: number
+  name: string
+  why: 'bought' | 'asked'
+  items: string[]
+  tracking: string[]
+}
+
+export interface FanoutDeps {
+  db: Db
+  bot: BotApi
+  catalogue: CatalogueItem[]
+  /** Milliseconds; injectable for tests. */
+  now?: () => number
+  sleep?: (ms: number) => Promise<void>
+  cancelWindowMs?: number
+  log?: (line: string) => void
+}
+
+interface FanoutRow {
+  id: number
+  kind: FactKind
+  heard: string
+  fact: string
+  headline: string
+  arithmetic: string
+  status: FanoutStatus
+  send_at: number | null
+  accepted_at: number | null
+  finished_at: number | null
+  created_at: number
+}
+
+interface RecipientRow {
+  chat_id: number
+  name: string
+  channel: Channel
+  note: string
+  text: string
+  why: 'bought' | 'asked'
+  skip: number
+  status: RecipientStatus
+  error: string | null
+}
+
+export class FanoutService {
+  private readonly db: Db
+  private readonly bot: BotApi
+  private readonly catalogue: CatalogueItem[]
+  private readonly now: () => number
+  private readonly sleep: (ms: number) => Promise<void>
+  private readonly windowMs: number
+  private readonly log: (line: string) => void
+  private readonly timers = new Map<number, ReturnType<typeof setTimeout>>()
+  private readonly running = new Map<number, Promise<void>>()
+  private stopped = false
+
+  constructor(d: FanoutDeps) {
+    this.db = d.db
+    this.bot = d.bot
+    this.catalogue = d.catalogue
+    this.now = d.now ?? Date.now
+    this.sleep = d.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)))
+    this.windowMs = d.cancelWindowMs ?? CANCEL_WINDOW_MS
+    this.log = d.log ?? (() => {})
+  }
+
+  /** People the seller can name: everyone with an open order or a recent message. */
+  customers(): Customer[] {
+    const since = Math.floor(this.now() / 1000) - ASK_WINDOW_S
+    return this.db
+      .prepare(
+        `SELECT chat_id AS chatId, first_name AS name FROM chats c
+          WHERE EXISTS (SELECT 1 FROM orders o WHERE o.chat_id = c.chat_id AND o.status = 'open')
+             OR EXISTS (SELECT 1 FROM messages m WHERE m.chat_id = c.chat_id AND m.direction = 'in' AND m.date >= ?)
+          ORDER BY chat_id`,
+      )
+      .all(since) as unknown as Customer[]
+  }
+
+  private openOrders(): Array<{ chat_id: number; first_name: string; item: string; paid: number; tracking: string | null }> {
+    return this.db
+      .prepare(
+        `SELECT o.chat_id, c.first_name, o.item, o.paid, o.tracking FROM orders o JOIN chats c ON c.chat_id = o.chat_id
+          WHERE o.status = 'open' ORDER BY o.id`,
+      )
+      .all() as Array<{ chat_id: number; first_name: string; item: string; paid: number; tracking: string | null }>
+  }
+
+  /** Chats whose recent incoming messages match `test`, oldest question first. */
+  private askers(test: (normalizedText: string) => boolean): Array<{ chatId: number; name: string }> {
+    const since = Math.floor(this.now() / 1000) - ASK_WINDOW_S
+    const rows = this.db
+      .prepare(
+        `SELECT m.chat_id, c.first_name, m.text FROM messages m JOIN chats c ON c.chat_id = m.chat_id
+          WHERE m.direction = 'in' AND m.date >= ? ORDER BY m.date, m.id`,
+      )
+      .all(since) as Array<{ chat_id: number; first_name: string; text: string }>
+    const seen = new Set<number>()
+    const out: Array<{ chatId: number; name: string }> = []
+    for (const r of rows) {
+      if (seen.has(r.chat_id) || !test(normalize(r.text))) continue
+      seen.add(r.chat_id)
+      out.push({ chatId: r.chat_id, name: r.first_name })
+    }
+    return out
+  }
+
+  /** The customer's last few messages, to answer in their language. */
+  private recentIncoming(chatId: number): string {
+    const rows = this.db
+      .prepare(`SELECT text FROM messages WHERE chat_id = ? AND direction = 'in' ORDER BY date DESC, id DESC LIMIT 5`)
+      .all(chatId) as Array<{ text: string }>
+    return rows.map((r) => r.text).join(' ')
+  }
+
+  /** Who this fact is for, plus the people left out on purpose (named, so nobody vanishes). */
+  private pick(fact: Fact): { picks: Pick[]; headline: string; arithmetic: string } {
+    const byChat = new Map<number, Pick>()
+    const add = (chatId: number, name: string, why: 'bought' | 'asked', item?: string, tracking?: string | null) => {
+      const p = byChat.get(chatId) ?? { chatId, name, why, items: [], tracking: [] }
+      if (item) p.items.push(item)
+      if (tracking) p.tracking.push(tracking)
+      if (why === 'bought') p.why = 'bought'
+      byChat.set(chatId, p)
+    }
+    const narrow = (id: number) => (fact.only.length === 0 || fact.only.includes(id)) && !fact.except.includes(id)
+    let headline = ''
+    let arithmetic = ''
+    const orders = this.openOrders().filter((o) => narrow(o.chat_id))
+
+    if (fact.kind === 'shipped' || fact.kind === 'pickup_closed') {
+      const ready = fact.kind === 'shipped' ? orders.filter((o) => o.paid) : orders
+      const unpaid = fact.kind === 'shipped' ? orders.filter((o) => !o.paid) : []
+      for (const o of ready) add(o.chat_id, o.first_name, 'bought', o.item, o.tracking)
+      const people = byChat.size
+      headline = `${ready.length} order${ready.length === 1 ? '' : 's'} -> ${LABEL[fact.kind]}`
+      arithmetic = `${people} bought = ${people}`
+      if (unpaid.length) {
+        const names = [...new Set(unpaid.map((o) => o.first_name))]
+        arithmetic += ` · unpaid, left out: ${names.slice(0, 2).join(', ')}${names.length > 2 ? ` +${names.length - 2}` : ''}`
+      }
+    } else if (fact.kind === 'delay') {
+      for (const o of orders) add(o.chat_id, o.first_name, 'bought', o.item, null)
+      const bought = byChat.size
+      for (const a of this.askers((t) => ASKED_ABOUT_ORDER.test(t))) if (!byChat.has(a.chatId) && narrow(a.chatId)) add(a.chatId, a.name, 'asked')
+      const asked = byChat.size - bought
+      headline = `${bought} order${bought === 1 ? '' : 's'}${fact.when ? ` -> ${fact.when}` : ' -> DELAYED'}`
+      arithmetic = asked ? `${bought} bought + ${asked} asked = ${bought + asked}` : `${bought} bought = ${bought}`
+    } else {
+      const item = this.catalogue.find((c) => c.name === fact.item)
+      const aliases = (item?.aliases ?? [fact.item ?? '']).map((a) => normalize(a))
+      const hasOrder = new Set(orders.filter((o) => o.item === fact.item).map((o) => o.chat_id))
+      for (const a of this.askers((t) => aliases.some((al) => t.includes(al)))) {
+        if (!hasOrder.has(a.chatId) && narrow(a.chatId)) add(a.chatId, a.name, 'asked')
+      }
+      const picks = [...byChat.values()]
+      const limited = fact.kind === 'back' && fact.count ? picks.slice(0, fact.count) : picks
+      byChat.clear()
+      for (const p of limited) byChat.set(p.chatId, p)
+      headline = `${fact.item} -> ${LABEL[fact.kind]}${fact.kind === 'back' && fact.count ? ` (${fact.count} left)` : ''}`
+      arithmetic = `${byChat.size} asked = ${byChat.size}${limited.length < picks.length ? ` · first ${limited.length} of ${picks.length}` : ''}`
+    }
+    return { picks: [...byChat.values()], headline, arithmetic }
+  }
+
+  /** Builds a draft update from a parsed fact. Nothing is sent. */
+  create(fact: Fact): Fanout {
+    const nowMs = this.now()
+    const nowS = Math.floor(nowMs / 1000)
+    const { picks, headline, arithmetic } = this.pick(fact)
+    const r = this.db
+      .prepare(
+        `INSERT INTO fanouts (kind, heard, fact, headline, arithmetic, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'draft', ?, ?)`,
+      )
+      .run(fact.kind, fact.heard, JSON.stringify(fact), headline, arithmetic, nowMs, nowMs)
+    const id = Number(r.lastInsertRowid)
+    const ins = this.db.prepare(
+      `INSERT INTO fanout_recipients (fanout_id, pos, chat_id, name, channel, note, text, why, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    // Reachable first (chat, then bot), then the ones we can't message, so the preview starts with real sends.
+    const reach = picks.map((p) => ({ p, r: reachFor(this.db, p.chatId, nowS, 'update') }))
+    const order: Record<Channel, number> = { chat: 0, bot: 1, phone: 2 }
+    reach.sort((a, b) => order[a.r.channel] - order[b.r.channel])
+    reach.forEach(({ p, r: rr }, i) => {
+      const text = messageFor(fact, p.name, langOf(this.recentIncoming(p.chatId)), p.items, p.tracking)
+      ins.run(id, i, p.chatId, p.name, rr.channel, rr.note, text, p.why, rr.channel === 'phone' ? 'not_sent' : 'pending')
+    })
+    this.log(`fanout ${id} ${fact.kind}: ${picks.length} people`)
+    return this.get(id)!
+  }
+
+  get(id: number): Fanout | undefined {
+    const row = this.db.prepare(`SELECT * FROM fanouts WHERE id = ?`).get(id) as unknown as FanoutRow | undefined
+    if (!row) return undefined
+    const recs = this.db
+      .prepare(`SELECT chat_id, name, channel, note, text, why, skip, status, error FROM fanout_recipients WHERE fanout_id = ? ORDER BY pos`)
+      .all(id) as unknown as RecipientRow[]
+    const recipients: FanoutRecipient[] = recs.map((r) => ({
+      chatId: r.chat_id,
+      name: r.name,
+      channel: r.channel,
+      note: r.note,
+      text: r.text,
+      why: r.why,
+      skip: r.skip === 1,
+      status: r.status,
+      ...(r.error ? { error: r.error } : {}),
+    }))
+    const live = recipients.filter((r) => !r.skip)
+    const split = {
+      chat: live.filter((r) => r.channel === 'chat').map((r) => r.chatId),
+      bot: live.filter((r) => r.channel === 'bot').map((r) => r.chatId),
+      phone: live.filter((r) => r.channel === 'phone').map((r) => ({ chatId: r.chatId, note: r.note })),
+    }
+    const f: Fanout = {
+      id: row.id,
+      kind: row.kind,
+      heard: row.heard,
+      headline: row.headline,
+      arithmetic: row.arithmetic,
+      split: live.length ? splitLine(split) : 'Nobody to tell',
+      status: row.status,
+      recipients,
+      createdAt: row.created_at,
+    }
+    if (row.status === 'scheduled' && row.send_at) f.msLeft = Math.max(0, row.send_at - this.now())
+    if (row.status === 'sent' && row.accepted_at && row.finished_at) f.sendMs = row.finished_at - row.accepted_at
+    return f
+  }
+
+  /** Drafts, put-off, counting down and sending: what the glasses list shows. */
+  listOpen(): Fanout[] {
+    const ids = this.db
+      .prepare(`SELECT id FROM fanouts WHERE status IN ('draft','later','scheduled','sending') ORDER BY id DESC LIMIT 5`)
+      .all() as Array<{ id: number }>
+    return ids.map((r) => this.get(r.id)!).filter(Boolean)
+  }
+
+  /** Applies one action; each clientActionId at most once. */
+  async act(id: number, req: FanoutActionRequest): Promise<FanoutActionResponse> {
+    const prior = this.db.prepare(`SELECT response FROM fanout_actions WHERE client_action_id = ?`).get(req.clientActionId) as
+      | { response: string }
+      | undefined
+    if (prior) {
+      const r = JSON.parse(prior.response) as FanoutActionResponse
+      return { ...r, fanout: this.get(id) }
+    }
+    const res = this.apply(id, req)
+    this.db
+      .prepare(`INSERT INTO fanout_actions (client_action_id, fanout_id, response, created_at) VALUES (?, ?, ?, ?)`)
+      .run(req.clientActionId, id, JSON.stringify({ ok: res.ok, message: res.message }), this.now())
+    return res
+  }
+
+  private apply(id: number, req: FanoutActionRequest): FanoutActionResponse {
+    const f = this.get(id)
+    if (!f) return { ok: false, message: 'Update not found' }
+    const nowMs = this.now()
+    const editable = f.status === 'draft' || f.status === 'later'
+    const set = (extra = '') => this.db.prepare(`UPDATE fanouts SET status = ?, updated_at = ?${extra} WHERE id = ?`)
+
+    switch (req.action) {
+      case 'skip':
+      case 'unskip': {
+        if (!editable) return { ok: false, message: 'Already sent or sending', fanout: f }
+        const r = f.recipients.find((x) => x.chatId === req.chatId)
+        if (!r) return { ok: false, message: 'Not in this update', fanout: f }
+        this.db
+          .prepare(`UPDATE fanout_recipients SET skip = ? WHERE fanout_id = ? AND chat_id = ?`)
+          .run(req.action === 'skip' ? 1 : 0, id, r.chatId)
+        return { ok: true, message: req.action === 'skip' ? `${r.name} removed` : `${r.name} back in`, fanout: this.get(id) }
+      }
+      case 'later':
+        if (!editable) return { ok: false, message: 'Already sent or sending', fanout: f }
+        set().run('later', nowMs, id)
+        return { ok: true, message: 'Saved for later', fanout: this.get(id) }
+      case 'send': {
+        if (!editable) return { ok: f.status !== 'cancelled', message: f.status === 'cancelled' ? 'This update was cancelled' : 'Already sending', fanout: f }
+        const n = f.recipients.filter((r) => !r.skip && r.channel !== 'phone').length
+        if (n === 0) return { ok: false, message: 'Nobody here can be messaged from the glasses', fanout: f }
+        const sendAt = nowMs + this.windowMs
+        set(', send_at = ?, accepted_at = ?').run('scheduled', nowMs, sendAt, nowMs, id)
+        this.arm(id, this.windowMs)
+        this.log(`fanout ${id} accepted: ${n} to send in ${this.windowMs} ms`)
+        return { ok: true, message: `Sending to ${n} in ${Math.round(this.windowMs / 1000)}s`, fanout: this.get(id) }
+      }
+      case 'cancel': {
+        if (f.status !== 'scheduled') {
+          const why = f.status === 'sending' || f.status === 'sent' ? 'Too late: already sending' : 'Nothing to cancel'
+          return { ok: false, message: why, fanout: f }
+        }
+        clearTimeout(this.timers.get(id))
+        this.timers.delete(id)
+        set().run('cancelled', nowMs, id)
+        this.db.prepare(`UPDATE fanout_recipients SET status = 'cancelled' WHERE fanout_id = ? AND status = 'pending'`).run(id)
+        this.log(`fanout ${id} cancelled in the window`)
+        return { ok: true, message: 'Cancelled. Nothing was sent.', fanout: this.get(id) }
+      }
+      case 'remind': {
+        const phone = f.recipients.filter((r) => r.channel === 'phone' && !r.skip)
+        const nowS = Math.floor(nowMs / 1000)
+        let added = 0
+        for (const r of phone) {
+          const open = this.db
+            .prepare(`SELECT 1 FROM cards WHERE chat_id = ? AND kind = 'remind' AND draft = ? AND status IN ('pending','later')`)
+            .get(r.chatId, r.text)
+          if (open) continue
+          this.db
+            .prepare(`INSERT INTO cards (kind, chat_id, message_id, quote, draft, created_at, updated_at) VALUES ('remind', ?, 0, ?, ?, ?, ?)`)
+            .run(r.chatId, `tell from your phone (${r.note})`, r.text, nowS, nowS)
+          added++
+        }
+        return { ok: true, message: phone.length ? `Reminder in your list: ${phone.map((r) => r.name).join(', ')}${added ? '' : ' (already there)'}` : 'Nobody to remind', fanout: this.get(id) }
+      }
+    }
+    return { ok: false, message: 'Unknown action', fanout: f }
+  }
+
+  private arm(id: number, ms: number): void {
+    if (this.stopped) return
+    clearTimeout(this.timers.get(id))
+    const t = setTimeout(() => {
+      this.timers.delete(id)
+      void this.run(id)
+    }, ms)
+    this.timers.set(id, t)
+  }
+
+  /** Resumes accepted updates after a server restart. */
+  resume(): void {
+    const rows = this.db.prepare(`SELECT id, status, send_at FROM fanouts WHERE status IN ('scheduled','sending')`).all() as Array<{
+      id: number
+      status: FanoutStatus
+      send_at: number | null
+    }>
+    for (const r of rows) {
+      if (r.status === 'sending') {
+        // A message that was mid-call when the process died may or may not have gone out: don't resend it.
+        this.db
+          .prepare(`UPDATE fanout_recipients SET status = 'failed', error = 'unknown after restart, check the chat' WHERE fanout_id = ? AND status = 'sending'`)
+          .run(r.id)
+        void this.run(r.id)
+      } else this.arm(r.id, Math.max(0, (r.send_at ?? 0) - this.now()))
+    }
+  }
+
+  /** Waits for a running send (tests). */
+  async settle(id: number): Promise<void> {
+    await this.running.get(id)
+  }
+
+  stop(): void {
+    this.stopped = true
+    for (const t of this.timers.values()) clearTimeout(t)
+    this.timers.clear()
+  }
+
+  private run(id: number): Promise<void> {
+    const existing = this.running.get(id)
+    if (existing) return existing
+    const p = this.sendAll(id).finally(() => this.running.delete(id))
+    this.running.set(id, p)
+    return p
+  }
+
+  /** Sequential send. A 429 waits retry_after seconds and tries the same person again. */
+  private async sendAll(id: number): Promise<void> {
+    const claimed = this.db
+      .prepare(`UPDATE fanouts SET status = 'sending', updated_at = ? WHERE id = ? AND status IN ('scheduled','sending')`)
+      .run(this.now(), id)
+    if (claimed.changes === 0) return // cancelled in the meantime
+    const recs = this.db
+      .prepare(`SELECT chat_id, name, text, skip, status FROM fanout_recipients WHERE fanout_id = ? AND status = 'pending' ORDER BY pos`)
+      .all(id) as Array<{ chat_id: number; name: string; text: string; skip: number; status: string }>
+    const mark = this.db.prepare(
+      `UPDATE fanout_recipients SET status = ?, channel = COALESCE(?, channel), note = COALESCE(?, note), error = ?, tg_message_id = ?, sent_at = ? WHERE fanout_id = ? AND chat_id = ?`,
+    )
+    let sent = 0
+    for (const r of recs) {
+      if (this.stopped) return
+      if (r.skip) {
+        mark.run('skipped', null, null, null, null, null, id, r.chat_id)
+        continue
+      }
+      const nowS = Math.floor(this.now() / 1000)
+      const reach = reachFor(this.db, r.chat_id, nowS, 'update') // re-checked: the 24 h window may have closed
+      if (reach.channel === 'phone') {
+        mark.run('not_sent', 'phone', reach.note, null, null, null, id, r.chat_id)
+        continue
+      }
+      mark.run('sending', reach.channel, reach.note, null, null, null, id, r.chat_id)
+      let attempt = 0
+      for (;;) {
+        try {
+          const msg = await this.bot.sendMessage({
+            chat_id: r.chat_id,
+            text: r.text,
+            ...(reach.channel === 'chat' ? { business_connection_id: reach.businessConnectionId } : {}),
+          })
+          mark.run('sent', null, null, null, msg.message_id, this.now(), id, r.chat_id)
+          this.db
+            .prepare(`INSERT OR IGNORE INTO messages (chat_id, tg_message_id, direction, via, text, date) VALUES (?, ?, 'out', ?, ?, ?)`)
+            .run(r.chat_id, msg.message_id, reach.channel === 'chat' ? 'business' : 'bot', r.text, msg.date)
+          this.db.prepare(`UPDATE chats SET last_out_at = ? WHERE chat_id = ?`).run(msg.date, r.chat_id)
+          sent++
+          break
+        } catch (err) {
+          if (err instanceof TelegramApiError && err.code === 429 && attempt < MAX_429_RETRIES) {
+            attempt++
+            const wait = ((err.retryAfter ?? 1) * 1000) + 100
+            this.log(`fanout ${id}: 429, waiting ${wait} ms (retry_after=${err.retryAfter ?? '?'})`)
+            await this.sleep(wait)
+            continue
+          }
+          const why = err instanceof Error ? err.message : 'error'
+          mark.run('failed', null, null, why.slice(0, 200), null, null, id, r.chat_id)
+          break
+        }
+      }
+    }
+    const fanout = this.db.prepare(`SELECT kind FROM fanouts WHERE id = ?`).get(id) as { kind: FactKind }
+    if (fanout.kind === 'shipped') {
+      // The fact is true for everyone she didn't remove, messaged or not.
+      this.db
+        .prepare(
+          `UPDATE orders SET status = 'shipped', updated_at = ? WHERE status = 'open' AND paid = 1
+             AND chat_id IN (SELECT chat_id FROM fanout_recipients WHERE fanout_id = ? AND skip = 0)`,
+        )
+        .run(Math.floor(this.now() / 1000), id)
+    }
+    this.db.prepare(`UPDATE fanouts SET status = 'sent', finished_at = ?, updated_at = ? WHERE id = ?`).run(this.now(), this.now(), id)
+    this.log(`fanout ${id} done: ${sent} sent`)
+  }
+}
+
+/** One line for the glasses after the send. */
+export function resultLine(f: Fanout): string {
+  const sent = f.recipients.filter((r) => r.status === 'sent').length
+  const notSent = f.recipients.filter((r) => r.status === 'not_sent' || r.status === 'failed')
+  const orders = f.kind === 'shipped' ? ' - orders updated' : ''
+  const tail = notSent.length ? ` · Not sent: ${notSent.map((r) => r.name).join(', ')}` : ''
+  return `${sent} messaged${orders}${tail}`
+}
