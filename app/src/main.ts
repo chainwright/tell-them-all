@@ -14,15 +14,21 @@ import {
   type EvenHubEvent,
 } from '@evenrealities/even_hub_sdk'
 import { reduce, view, withCards, type Effect, type Input, type State, type View } from './screens.ts'
-import { api, ApiError, loadSettings } from './api.ts'
+import { api, ApiError, loadSettings, voiceTransport } from './api.ts'
+import { VoiceUplink, toBytes } from './voice.ts'
 import { initCompanion, setCompanionStatus } from './companion.ts'
 import { runProbe } from './probe.ts'
-import type { ActionRequest } from '../../shared/types.ts'
+import type { ActionRequest, FanoutActionRequest } from '../../shared/types.ts'
 
 const STATE_KEY = 'tta.state.v1'
 const PENDING_KEY = 'tta.pending.v1'
 const POLL_MS = 5000
+const WATCH_MS = 600
 const log = (msg: string) => console.log(`[tta] ${msg}`)
+// `?mic=feed`: the automated simulator check feeds recorded PCM to the server itself,
+// because the simulator on a Mac without an input device cannot open a microphone.
+const MIC_FEED = new URLSearchParams(location.search).get('mic') === 'feed'
+const uplink = new VoiceUplink(voiceTransport)
 
 // ---- persisted state (survives WebView reloads and phone-lock kills) ----
 // `?reset=1` starts clean (used by the automated checks).
@@ -41,7 +47,8 @@ function loadState(): State {
     if (raw) {
       const s = JSON.parse(raw) as State
       // Transient screens are not restored as-is.
-      if (s.screen.name === 'edit') s.screen = { ...s.screen, listening: false }
+      if (s.screen.name === 'edit') s.screen = { ...s.screen, listening: false, thinking: false }
+      if (s.screen.name === 'say') s.screen = { name: 'inbox' }
       if (s.screen.name === 'result') s.screen = { name: 'inbox' }
       if (s.screen.name === 'setup') s.screen = { name: 'setup', reason: 'connecting' }
       return s
@@ -140,7 +147,8 @@ async function draw(): Promise<void> {
   shown = v
   saveState(state)
   const sc = state.screen
-  log(`screen=${sc.name}${'cardId' in sc ? ` card=${sc.cardId}` : ''}`)
+  const fo = 'id' in sc ? state.fanouts?.find((f) => f.id === sc.id) : undefined
+  log(`screen=${sc.name}${'cardId' in sc ? ` card=${sc.cardId}` : ''}${'id' in sc ? ` fanout=${sc.id} status=${fo?.status ?? '?'}` : ''}${sc.name === 'preview' ? ` idx=${sc.index}` : ''}`)
   setCompanionStatus(state)
 }
 
@@ -151,7 +159,7 @@ async function refresh(): Promise<void> {
   refreshing = true
   try {
     const inbox = await api.inbox(loadSettings())
-    state = withCards(state, inbox.cards, inbox.shopConnected)
+    state = withCards(state, inbox.cards, inbox.shopConnected, inbox.fanouts ?? [])
     await draw()
   } catch (err) {
     const reason = err instanceof ApiError && err.status === 401 ? 'not_paired' : 'no_server'
@@ -168,6 +176,66 @@ async function refresh(): Promise<void> {
 
 function newActionId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+}
+
+type Pending = { cardId: number; req: ActionRequest } | { fanoutId: number; freq: FanoutActionRequest }
+
+function savePending(p: Pending): void {
+  try {
+    localStorage.setItem(PENDING_KEY, JSON.stringify(p))
+  } catch {
+    /* ignore */
+  }
+}
+function clearPending(): void {
+  try {
+    localStorage.removeItem(PENDING_KEY)
+  } catch {
+    /* ignore */
+  }
+}
+
+/** One fan-out action. Send is saved first, so a reload retries it with the same id (applied once). */
+async function fanoutAct(id: number, freq: FanoutActionRequest): Promise<void> {
+  if (freq.action === 'send') savePending({ fanoutId: id, freq })
+  try {
+    const r = await api.fanoutAct(loadSettings(), id, freq)
+    if (freq.action === 'send') clearPending()
+    log(`fanout ${freq.action} id=${id} ok=${r.ok} ${r.message}`)
+    if (r.fanout) await handle({ type: 'fanout', fanout: r.fanout, at: Date.now() })
+  } catch {
+    log(`fanout ${freq.action} id=${id} failed: no connection`)
+  }
+}
+
+const watching = new Set<number>()
+/** Polls one update while its screen is up: countdown, progress, result. */
+async function watch(id: number): Promise<void> {
+  if (watching.has(id)) return
+  watching.add(id)
+  try {
+    let lastFetch = 0
+    for (;;) {
+      const sc = state.screen
+      if (sc.name !== 'sending' || sc.id !== id) return
+      if (Date.now() - lastFetch >= WATCH_MS) {
+        lastFetch = Date.now()
+        try {
+          const f = await api.fanout(loadSettings(), id)
+          await handle({ type: 'fanout', fanout: f, at: Date.now() })
+          if (f.status === 'sent' || f.status === 'cancelled') {
+            log(`fanout ${id} ${f.status} sent=${f.recipients.filter((r) => r.status === 'sent').length} sendMs=${f.sendMs ?? '-'}`)
+            return
+          }
+        } catch {
+          /* server unreachable for a moment: keep showing the last state */
+        }
+      } else await handle({ type: 'tick' })
+      await new Promise((r) => setTimeout(r, 250))
+    }
+  } finally {
+    watching.delete(id)
+  }
 }
 
 async function act(cardId: number, req: ActionRequest): Promise<void> {
@@ -203,7 +271,12 @@ async function retryPending(): Promise<void> {
   try {
     const raw = localStorage.getItem(PENDING_KEY)
     if (!raw) return
-    const p = JSON.parse(raw) as { cardId: number; req: ActionRequest }
+    const p = JSON.parse(raw) as Pending
+    if ('fanoutId' in p) {
+      log(`retrying pending fanout ${p.freq.action}`)
+      await fanoutAct(p.fanoutId, p.freq)
+      return
+    }
     log(`retrying pending action ${p.req.action}`)
     await act(p.cardId, p.req)
   } catch {
@@ -219,10 +292,29 @@ async function run(effects: Effect[]): Promise<void> {
     }
     else if (e.type === 'refresh') await refresh()
     else if (e.type === 'mic') {
-      const ok = await bridge.audioControl(e.on, AudioInputSource.Glasses)
-      log(`mic ${e.on ? 'on' : 'off'} ok=${ok}`)
-      if (e.on && !ok) void handle({ type: 'mic_failed' }) // queued after this input; awaiting here would deadlock
+      if (e.on) {
+        uplink.begin(newActionId(), e.purpose ?? 'fact', e.cardId)
+        const ok = await bridge.audioControl(true, AudioInputSource.Glasses)
+        log(`mic on ok=${ok} purpose=${e.purpose ?? 'fact'}${MIC_FEED ? ' (test feed)' : ''}`)
+        if (!ok && !MIC_FEED) {
+          uplink.abort()
+          void handle({ type: 'mic_failed' }) // queued after this input; awaiting here would deadlock
+        }
+      } else {
+        const ok = await bridge.audioControl(false)
+        log(`mic off ok=${ok}${e.discard ? ' discard' : ''}`)
+        if (e.discard) uplink.abort()
+        else {
+          // Speech-to-text takes a moment; don't hold up other input (double tap) meanwhile.
+          void uplink.finish().then((res) => {
+            log(`heard ok=${res.ok} seconds=${res.seconds.toFixed(1)} stt=${res.sttMs}ms fanout=${res.fanout?.id ?? '-'} text="${res.transcript}"`)
+            return handle({ type: 'heard', res })
+          })
+        }
+      }
     } else if (e.type === 'act') await act(e.cardId, { action: e.action, clientActionId: newActionId(), text: e.text })
+    else if (e.type === 'fanout_act') void fanoutAct(e.id, { action: e.action, clientActionId: newActionId(), chatId: e.chatId })
+    else if (e.type === 'watch') void watch(e.id)
   }
 }
 
@@ -256,7 +348,9 @@ function onEvent(event: EvenHubEvent): void {
     return
   }
   if (event.audioEvent) {
-    const bytes = event.audioEvent.audioPcm?.length ?? 0
+    const pcm = toBytes(event.audioEvent.audioPcm)
+    if (uplink.active) uplink.push(pcm)
+    const bytes = pcm.length
     audioMsPending += bytes / 32 // 16 kHz * 2 bytes = 32 bytes per ms
     if (Date.now() - audioFlushAt > 300) {
       const ms = audioMsPending
@@ -279,6 +373,12 @@ function onEvent(event: EvenHubEvent): void {
   const list = typeOf(event.listEvent)
   const text = typeOf(event.textEvent)
   const types = [sys, list, text]
+  if (types.includes(OsEventTypeList.SCROLL_BOTTOM_EVENT) || types.includes(OsEventTypeList.SCROLL_TOP_EVENT)) {
+    const dir = types.includes(OsEventTypeList.SCROLL_BOTTOM_EVENT) ? 'down' : 'up'
+    log(`scroll ${dir}`)
+    void handle({ type: 'scroll', dir })
+    return
+  }
   if (types.includes(OsEventTypeList.DOUBLE_CLICK_EVENT)) {
     log('double_click')
     void handle({ type: 'double' })
@@ -305,6 +405,7 @@ async function start(): Promise<void> {
   log(`ready screen=${state.screen.name}`)
   await retryPending()
   await refresh()
+  if (state.screen.name === 'sending') void watch(state.screen.id) // reloaded mid-send: pick up where the server is
   setInterval(() => {
     if (state.screen.name === 'inbox' || state.screen.name === 'setup') void refresh()
   }, POLL_MS)

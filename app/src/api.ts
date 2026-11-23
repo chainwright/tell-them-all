@@ -1,4 +1,14 @@
-import type { ActionRequest, ActionResponse, InboxResponse } from '../../shared/types.ts'
+import type {
+  ActionRequest,
+  ActionResponse,
+  Fanout,
+  FanoutActionRequest,
+  FanoutActionResponse,
+  InboxResponse,
+  VoiceEndResponse,
+  VoicePurpose,
+} from '../../shared/types.ts'
+import type { VoiceTransport } from './voice.ts'
 
 export interface Settings {
   server: string
@@ -37,8 +47,8 @@ export class ApiError extends Error {
   }
 }
 
-async function call<T>(s: Settings, path: string, init?: RequestInit): Promise<T> {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+async function call<T>(s: Settings, path: string, init?: RequestInit, contentType = 'application/json'): Promise<T> {
+  const headers: Record<string, string> = { 'Content-Type': contentType }
   if (s.key) headers['X-TTA-Key'] = s.key
   const ctrl = new AbortController()
   const timer = setTimeout(() => ctrl.abort(), 8000)
@@ -55,4 +65,19 @@ export const api = {
   inbox: (s: Settings) => call<InboxResponse>(s, '/api/inbox'),
   act: (s: Settings, cardId: number, req: ActionRequest) =>
     call<ActionResponse>(s, `/api/cards/${cardId}/action`, { method: 'POST', body: JSON.stringify(req) }),
+  fanout: (s: Settings, id: number) => call<Fanout>(s, `/api/fanouts/${id}`),
+  fanoutAct: (s: Settings, id: number, req: FanoutActionRequest) =>
+    call<FanoutActionResponse>(s, `/api/fanouts/${id}/action`, { method: 'POST', body: JSON.stringify(req) }),
+}
+
+/** The voice uplink over our one server origin. */
+export const voiceTransport: VoiceTransport = {
+  start: async (clientId: string, purpose: VoicePurpose, cardId?: number) =>
+    (await call<{ sessionId: string }>(loadSettings(), '/api/voice', { method: 'POST', body: JSON.stringify({ clientId, purpose, cardId }) }))
+      .sessionId,
+  pcm: async (sessionId: string, seq: number, bytes: Uint8Array) => {
+    await call<unknown>(loadSettings(), `/api/voice/${sessionId}/pcm?seq=${seq}`, { method: 'POST', body: bytes as unknown as BodyInit }, 'application/octet-stream')
+  },
+  // Speech-to-text runs on the server and may take a couple of seconds.
+  end: (sessionId: string) => call<VoiceEndResponse>(loadSettings(), `/api/voice/${sessionId}/end`, { method: 'POST' }),
 }

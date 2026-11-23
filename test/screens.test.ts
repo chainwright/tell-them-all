@@ -31,7 +31,7 @@ test('root double tap exits through the system dialog; inner pages go back', () 
   const editing: State = { ...onCard, screen: { name: 'edit', cardId: 1, listening: true, heardMs: 200 } }
   const r = reduce(editing, { type: 'double' })
   assert.equal(r.state.screen.name, 'card')
-  assert.deepEqual(r.effects, [{ type: 'mic', on: false }])
+  assert.deepEqual(r.effects, [{ type: 'mic', on: false, discard: true }])
 })
 
 test('tap on a list row opens that card; the card offers our own Send / Edit / Later', () => {
@@ -68,7 +68,7 @@ test('an unreachable customer gets no Send button and an honest reason', () => {
 test('Edit: long press opens the mic, PCM time is counted, release closes it', () => {
   let s: State = { ...inbox([card(1)]), screen: { name: 'edit', cardId: 1, listening: false, heardMs: 0 } }
   let r = reduce(s, { type: 'long' })
-  assert.deepEqual(r.effects, [{ type: 'mic', on: true }])
+  assert.deepEqual(r.effects, [{ type: 'mic', on: true, purpose: 'reply', cardId: 1 }])
   s = reduce(reduce(r.state, { type: 'audio', ms: 100 }).state, { type: 'audio', ms: 300 }).state
   assert.match(view(s).text, /Listening… 0\.4 s/)
   r = reduce(s, { type: 'long_release' })

@@ -1,6 +1,6 @@
 // Pure screen logic for the glasses: state + input -> new state + effects, and state -> view.
 // No SDK calls here, so it runs under `node --test`.
-import type { Card, CardAction } from '../../shared/types.ts'
+import type { Card, CardAction, Fanout, FanoutAction, FanoutRecipient, VoiceEndResponse, VoicePurpose } from '../../shared/types.ts'
 
 export const LINE = 46 // characters per display line we design for
 
@@ -10,14 +10,24 @@ export type Screen =
   | { name: 'setup'; reason: SetupReason }
   | { name: 'inbox' }
   | { name: 'card'; cardId: number }
-  | { name: 'edit'; cardId: number; listening: boolean; heardMs: number; micError?: boolean }
+  | { name: 'edit'; cardId: number; listening: boolean; heardMs: number; micError?: boolean; thinking?: boolean; heard?: string; note?: string }
   | { name: 'result'; text: string; ok: boolean }
   | { name: 'privacy' }
+  /** Hold-to-talk from the list: one spoken shop update. */
+  | { name: 'say'; listening: boolean; heardMs: number; thinking?: boolean; micError?: boolean; note?: string }
+  /** The one-to-many card: who gets what, Send / Preview / Later. */
+  | { name: 'fanout'; id: number }
+  /** Swipe through every message before sending. */
+  | { name: 'preview'; id: number; index: number }
+  /** 5 s cancel window, then progress, then the result. `deadline` is local time (ms). */
+  | { name: 'sending'; id: number; deadline?: number }
 
 export interface State {
   screen: Screen
   cards: Card[]
   shopConnected: boolean
+  /** Open one-to-many updates from the server. */
+  fanouts?: Fanout[]
 }
 
 export type Input =
@@ -29,12 +39,24 @@ export type Input =
   | { type: 'audio'; ms: number }
   | { type: 'mic_failed' }
   | { type: 'timeout' }
+  /** Swipe on a text page (firmware scroll boundary events). */
+  | { type: 'scroll'; dir: 'up' | 'down' }
+  /** What the server made of a phrase. */
+  | { type: 'heard'; res: VoiceEndResponse }
+  /** Fresh state of one update from the server. `msLeft` is turned into a local deadline. */
+  | { type: 'fanout'; fanout: Fanout; at?: number }
+  /** Countdown redraw. */
+  | { type: 'tick' }
 
 export type Effect =
   | { type: 'exit' }
   | { type: 'refresh' }
   | { type: 'act'; cardId: number; action: CardAction; text?: string }
-  | { type: 'mic'; on: boolean }
+  /** Mic on starts a server recording; off ends it (discard = throw the phrase away). */
+  | { type: 'mic'; on: boolean; purpose?: VoicePurpose; cardId?: number; discard?: boolean }
+  | { type: 'fanout_act'; id: number; action: FanoutAction; chatId?: number }
+  /** Poll one update until it is sent or cancelled. */
+  | { type: 'watch'; id: number }
 
 export interface MenuItem {
   itemName: string
@@ -129,6 +151,46 @@ function find(state: State, id: number): Card | undefined {
   return state.cards.find((c) => c.id === id)
 }
 
+function findFanout(state: State, id: number): Fanout | undefined {
+  return (state.fanouts ?? []).find((f) => f.id === id)
+}
+
+function upsertFanout(state: State, f: Fanout): State {
+  const list = state.fanouts ?? []
+  const i = list.findIndex((x) => x.id === f.id)
+  return { ...state, fanouts: i < 0 ? [f, ...list] : list.map((x) => (x.id === f.id ? f : x)) }
+}
+
+/** People this update will really message from the glasses. */
+export function sendable(f: Fanout): FanoutRecipient[] {
+  return f.recipients.filter((r) => !r.skip && r.channel !== 'phone')
+}
+
+const CHANNEL_LABEL: Record<string, string> = { chat: 'your chat', bot: 'shop bot', phone: 'phone only' }
+
+export function fanoutLabel(f: Fanout): string {
+  const what =
+    f.status === 'scheduled' ? 'Sending soon' : f.status === 'sending' ? 'Sending' : f.status === 'later' ? 'Later' : 'Update'
+  return cutBytes(cut(`${what} · ${f.headline}`, LINE))
+}
+
+export function fanoutChoices(f: Fanout): Array<{ label: string; choice: 'send' | 'preview' | 'later' }> {
+  const n = sendable(f).length
+  const out: Array<{ label: string; choice: 'send' | 'preview' | 'later' }> = []
+  if (n > 0) out.push({ label: `Send to ${n}`, choice: 'send' })
+  out.push({ label: `Preview all ${f.recipients.length}`, choice: 'preview' })
+  out.push({ label: 'Later', choice: 'later' })
+  return out
+}
+
+/** One-tap lines after a send: OK, and Remind me for the people we could not reach. */
+function sentChoices(f: Fanout): string[] {
+  const missed = f.recipients.filter((r) => r.status === 'not_sent' || r.status === 'failed')
+  return missed.length ? ['OK', cutBytes(`Remind me: ${missed.map((r) => r.name).join(', ')}`)] : []
+}
+
+const terminal = (f?: Fanout) => !f || f.status === 'sent' || f.status === 'cancelled'
+
 export function isRoot(screen: Screen): boolean {
   return screen.name === 'inbox' || screen.name === 'setup'
 }
@@ -143,10 +205,39 @@ export function reduce(state: State, input: Input): { state: State; effects: Eff
     return { state, effects: [] }
   }
 
+  if (input.type === 'fanout') {
+    let next = upsertFanout(state, input.fanout)
+    if (s.name === 'sending' && s.id === input.fanout.id && input.fanout.msLeft !== undefined && input.fanout.status === 'scheduled') {
+      next = { ...next, screen: { ...s, deadline: (input.at ?? 0) + input.fanout.msLeft } }
+    }
+    return { state: next, effects: [] }
+  }
+  if (input.type === 'tick') return s.name === 'sending' ? { state: { ...state }, effects: [] } : { state, effects: [] }
+
+  if (input.type === 'heard') {
+    const res = input.res
+    if (s.name === 'say') {
+      if (res.fanout) return { state: { ...upsertFanout(state, res.fanout), screen: { name: 'fanout', id: res.fanout.id } }, effects: [] }
+      return to({ name: 'say', listening: false, heardMs: s.heardMs, note: res.message })
+    }
+    if (s.name === 'edit') {
+      return to({ ...s, listening: false, thinking: false, heard: res.ok && res.transcript ? res.transcript : undefined, note: res.ok ? undefined : res.message })
+    }
+    return { state, effects: [] }
+  }
+
   if (input.type === 'double') {
     // Root: the system exit dialog. Everywhere else: one step back.
     if (isRoot(s)) return { state, effects: [{ type: 'exit' }] }
-    if (s.name === 'edit') return to({ name: 'card', cardId: s.cardId }, s.listening ? [{ type: 'mic', on: false }] : [])
+    if (s.name === 'edit') return to({ name: 'card', cardId: s.cardId }, s.listening ? [{ type: 'mic', on: false, discard: true }] : [])
+    if (s.name === 'say') return to({ name: 'inbox' }, s.listening ? [{ type: 'mic', on: false, discard: true }] : [])
+    if (s.name === 'preview') return to({ name: 'fanout', id: s.id })
+    if (s.name === 'sending') {
+      // Cancel is a different gesture from Send: double tap inside the window.
+      const f = findFanout(state, s.id)
+      if (f?.status === 'scheduled') return { state, effects: [{ type: 'fanout_act', id: s.id, action: 'cancel' }] }
+      return to({ name: 'inbox' }, [{ type: 'refresh' }])
+    }
     return to({ name: 'inbox' })
   }
 
@@ -154,12 +245,71 @@ export function reduce(state: State, input: Input): { state: State; effects: Eff
     case 'setup':
       if (input.type === 'click') return { state, effects: [{ type: 'refresh' }] }
       break
-    case 'inbox':
-      if (input.type === 'click' && state.cards.length > 0) {
-        const card = pickByLabel(state.cards.map(inboxLabel), input, state.cards)
-        if (card) return to({ name: 'card', cardId: card.id })
+    case 'inbox': {
+      if (input.type === 'long') return to({ name: 'say', listening: true, heardMs: 0 }, [{ type: 'mic', on: true, purpose: 'fact' }])
+      const fanouts = state.fanouts ?? []
+      const rows: Array<{ kind: 'fanout'; f: Fanout } | { kind: 'card'; c: Card }> = [
+        ...fanouts.map((f) => ({ kind: 'fanout' as const, f })),
+        ...state.cards.map((c) => ({ kind: 'card' as const, c })),
+      ]
+      if (input.type === 'click' && rows.length > 0) {
+        const labels = rows.map((r) => (r.kind === 'fanout' ? fanoutLabel(r.f) : inboxLabel(r.c)))
+        const row = pickByLabel(labels, input, rows)
+        if (row?.kind === 'card') return to({ name: 'card', cardId: row.c.id })
+        if (row?.kind === 'fanout') {
+          const busy = row.f.status === 'scheduled' || row.f.status === 'sending'
+          return busy ? to({ name: 'sending', id: row.f.id }, [{ type: 'watch', id: row.f.id }]) : to({ name: 'fanout', id: row.f.id })
+        }
       }
       break
+    }
+    case 'say':
+      if (input.type === 'long' && !s.listening && !s.thinking) return to({ name: 'say', listening: true, heardMs: 0 }, [{ type: 'mic', on: true, purpose: 'fact' }])
+      if (input.type === 'mic_failed') return to({ ...s, listening: false, micError: true })
+      if (input.type === 'audio' && s.listening) return to({ ...s, heardMs: s.heardMs + input.ms })
+      if (input.type === 'long_release' && s.listening) return to({ ...s, listening: false, thinking: true }, [{ type: 'mic', on: false }])
+      break
+    case 'fanout': {
+      const f = findFanout(state, s.id)
+      if (!f) return to({ name: 'inbox' })
+      if (input.type === 'click') {
+        const choices = fanoutChoices(f)
+        const picked = pickByLabel(choices.map((c) => c.label), input, choices)
+        if (picked?.choice === 'preview') return to({ name: 'preview', id: f.id, index: 0 })
+        if (picked?.choice === 'later') return to({ name: 'inbox' }, [{ type: 'fanout_act', id: f.id, action: 'later' }])
+        if (picked?.choice === 'send') return to({ name: 'sending', id: f.id }, [{ type: 'fanout_act', id: f.id, action: 'send' }, { type: 'watch', id: f.id }])
+      }
+      break
+    }
+    case 'preview': {
+      const f = findFanout(state, s.id)
+      if (!f || f.recipients.length === 0) return to({ name: 'inbox' })
+      const n = f.recipients.length
+      if (input.type === 'scroll') return to({ ...s, index: (s.index + (input.dir === 'down' ? 1 : n - 1)) % n })
+      if (input.type === 'click') {
+        const r = f.recipients[s.index]
+        if (!r) break
+        if (r.channel === 'phone') return { state, effects: [{ type: 'fanout_act', id: f.id, action: 'remind' }] }
+        // Shown right away; the server confirms with the new split.
+        const flipped: Fanout = { ...f, recipients: f.recipients.map((x) => (x.chatId === r.chatId ? { ...x, skip: !x.skip } : x)) }
+        return {
+          state: upsertFanout(state, flipped),
+          effects: [{ type: 'fanout_act', id: f.id, action: r.skip ? 'unskip' : 'skip', chatId: r.chatId }],
+        }
+      }
+      break
+    }
+    case 'sending': {
+      const f = findFanout(state, s.id)
+      if (input.type === 'click' && terminal(f)) {
+        const choices = f ? sentChoices(f) : []
+        if (choices.length && f && (input.index === 1 || input.itemName === choices[1])) {
+          return to({ name: 'inbox' }, [{ type: 'fanout_act', id: f.id, action: 'remind' }, { type: 'refresh' }])
+        }
+        return to({ name: 'inbox' }, [{ type: 'refresh' }])
+      }
+      break
+    }
     case 'card': {
       const card = find(state, s.cardId)
       if (!card) return to({ name: 'inbox' })
@@ -180,10 +330,19 @@ export function reduce(state: State, input: Input): { state: State; effects: Eff
       break
     }
     case 'edit':
-      if (input.type === 'long') return to({ ...s, listening: true, heardMs: 0, micError: false }, [{ type: 'mic', on: true }])
+      if (input.type === 'long') {
+        return to({ ...s, listening: true, heardMs: 0, micError: false, heard: undefined, note: undefined }, [
+          { type: 'mic', on: true, purpose: 'reply', cardId: s.cardId },
+        ])
+      }
       if (input.type === 'mic_failed') return to({ ...s, listening: false, micError: true })
-      if (input.type === 'long_release' && s.listening) return to({ ...s, listening: false }, [{ type: 'mic', on: false }])
+      if (input.type === 'long_release' && s.listening) return to({ ...s, listening: false, thinking: true }, [{ type: 'mic', on: false }])
       if (input.type === 'audio' && s.listening) return to({ ...s, heardMs: s.heardMs + input.ms })
+      if (input.type === 'click' && s.heard) {
+        const card = find(state, s.cardId)
+        if (!card || card.channel === 'phone') break
+        return to({ name: 'result', text: `Sending to ${card.customer}…`, ok: true }, [{ type: 'act', cardId: card.id, action: 'send', text: s.heard }])
+      }
       break
     case 'result':
       if (input.type === 'click' || input.type === 'timeout') return to({ name: 'inbox' }, [{ type: 'refresh' }])
@@ -205,13 +364,16 @@ function pickByLabel<T>(labels: string[], input: { index?: number; itemName?: st
 }
 
 /** After fresh data arrives: keep the screen if it still makes sense. */
-export function withCards(state: State, cards: Card[], shopConnected: boolean): State {
+export function withCards(state: State, cards: Card[], shopConnected: boolean, fanouts?: Fanout[]): State {
   let screen = state.screen
   if (screen.name === 'setup') screen = shopConnected ? { name: 'inbox' } : { name: 'setup', reason: 'no_shop' }
   if ((screen.name === 'card' || screen.name === 'edit') && !cards.some((c) => c.id === (screen as { cardId: number }).cardId)) {
     screen = { name: 'inbox' }
   }
-  return { screen, cards, shopConnected }
+  // Keep the update on screen even when it left the open list (sent / cancelled).
+  const fresh = fanouts ?? state.fanouts ?? []
+  const keep = (state.fanouts ?? []).filter((f) => 'id' in screen && (screen as { id?: number }).id === f.id && !fresh.some((x) => x.id === f.id))
+  return { screen, cards, shopConnected, fanouts: [...fresh, ...keep] }
 }
 
 const SETUP_TEXT: Record<SetupReason, string[]> = {
@@ -231,22 +393,108 @@ const SETUP_TEXT: Record<SetupReason, string[]> = {
   ],
 }
 
-export function view(state: State): View {
+function names(rs: FanoutRecipient[]): string {
+  const n = rs.map((r) => r.name)
+  return n.length <= 3 ? n.join(', ') : `${n.slice(0, 3).join(', ')} +${n.length - 3}`
+}
+
+export function view(state: State, now = Date.now()): View {
   const s = state.screen
   switch (s.name) {
     case 'setup':
       return { layout: 'text', text: [...SETUP_TEXT[s.reason], '', 'tap = retry · double tap = exit'].join('\n'), menu: [] }
     case 'inbox': {
-      if (state.cards.length === 0) {
+      const fanouts = state.fanouts ?? []
+      if (state.cards.length === 0 && fanouts.length === 0) {
         return {
           layout: 'text',
-          text: ['Nothing waiting.', 'New Telegram chats show up here.', '', 'double tap = exit'].join('\n'),
+          text: ['Nothing waiting.', 'New Telegram chats show up here.', '', 'hold = say an update ("batch shipped")', 'double tap = exit'].join('\n'),
           menu: MAIN_MENU,
         }
       }
       const waiting = state.cards.filter((c) => c.status !== 'later').length
-      const head = waiting === state.cards.length ? `${waiting} waiting · oldest first` : `${waiting} waiting · ${state.cards.length - waiting} later`
-      return { layout: 'textlist', text: head, items: state.cards.slice(0, 20).map(inboxLabel), menu: MAIN_MENU }
+      const head = waiting === state.cards.length ? `${waiting} waiting · hold = say an update` : `${waiting} waiting · ${state.cards.length - waiting} later · hold = speak`
+      const items = [...fanouts.map(fanoutLabel), ...state.cards.map(inboxLabel)].slice(0, 20)
+      return { layout: 'textlist', text: head, items, menu: MAIN_MENU }
+    }
+    case 'say': {
+      const secs = (s.heardMs / 1000).toFixed(1)
+      const lines = s.micError
+        ? ['Microphone not available.', 'Hold to try again, or use your phone.']
+        : s.listening
+          ? [`Listening… ${secs} s`, 'Say one update, e.g. "batch shipped",', '"orders ship Monday", "blue mugs sold out".']
+          : s.thinking
+            ? ['Got it. Working out who to tell…']
+            : [s.note ?? 'Hold the touchpad and say the update.']
+      const help = s.listening ? 'release = done · double tap = cancel' : 'hold = speak · double tap = back'
+      return { layout: 'text', text: [...lines, '', help].join('\n'), menu: [] }
+    }
+    case 'fanout': {
+      const f = findFanout(state, s.id)
+      if (!f) return view({ ...state, screen: { name: 'inbox' } })
+      const phone = f.recipients.filter((r) => r.channel === 'phone' && !r.skip)
+      const first = sendable(f)[0]
+      const plus = f.arithmetic.includes('+') || f.arithmetic.includes('·')
+      const lines = [
+        cut(`You said: "${f.heard}"`, LINE),
+        cut(plus ? `${f.headline} · ${f.arithmetic}` : f.headline, LINE),
+        cut(f.split, LINE),
+        phone.length
+          ? cut(`Not sent: ${phone.map((r) => r.name).join(', ')} - ${phone[0].note}`, LINE)
+          : cut(`To: ${names(f.recipients.filter((r) => !r.skip))}`, LINE),
+        first ? cut(`"${first.text}"`, LINE) : 'Nobody here can be messaged from the glasses.',
+      ]
+      return { layout: 'textlist', text: lines.join('\n'), items: fanoutChoices(f).map((c) => c.label), menu: [] }
+    }
+    case 'preview': {
+      const f = findFanout(state, s.id)
+      const r = f?.recipients[s.index]
+      if (!f || !r) return view({ ...state, screen: { name: 'inbox' } })
+      const n = f.recipients.length
+      const status =
+        r.channel === 'phone'
+          ? [cut(`Not sent: ${r.note}.`, LINE), 'tap = remind me to tell them']
+          : r.skip
+            ? [cut(`REMOVED. tap = put ${r.name} back`, LINE)]
+            : [cut(`tap = remove ${r.name}`, LINE)]
+      const lines = [
+        cut(`${s.index + 1}/${n} · ${r.name} · ${CHANNEL_LABEL[r.channel]}${r.why === 'asked' ? ' · asked' : ''}`, LINE),
+        `"${cut(r.text, 140)}"`,
+        '',
+        ...status,
+        'swipe = next · double tap = back',
+      ]
+      return { layout: 'text', text: lines.join('\n'), menu: [], textColor: r.skip ? 2 : 4 }
+    }
+    case 'sending': {
+      const f = findFanout(state, s.id)
+      if (!f) return { layout: 'text', text: ['Sending…', '', 'double tap = back'].join('\n'), menu: [] }
+      const n = sendable(f).length
+      if (f.status === 'scheduled' || (f.status !== 'sending' && !terminal(f))) {
+        const left = s.deadline ? Math.max(0, Math.ceil((s.deadline - now) / 1000)) : 5
+        const first = sendable(f)[0]
+        return {
+          layout: 'text',
+          text: [`Sending to ${n} in ${left}s`, first ? cut(`"${first.text}"${n > 1 ? ` +${n - 1}` : ''}`, LINE) : '', '', 'double tap = cancel'].join('\n'),
+          menu: [],
+        }
+      }
+      if (f.status === 'sending') {
+        const done = f.recipients.filter((r) => r.status === 'sent').length
+        return { layout: 'text', text: [`Sending… ${done}/${n}`, 'Your phone can lock now: the server finishes.', '', 'double tap = back'].join('\n'), menu: [] }
+      }
+      if (f.status === 'cancelled') return { layout: 'text', text: ['Cancelled. Nothing was sent.', '', 'tap = continue'].join('\n'), menu: [] }
+      const sent = f.recipients.filter((r) => r.status === 'sent')
+      const missed = f.recipients.filter((r) => r.status === 'not_sent' || r.status === 'failed')
+      const lines = [
+        `${sent.length} messaged${f.kind === 'shipped' ? ' - orders updated' : ''}`,
+        ...missed.slice(0, 2).map((r) => cut(`Not sent: ${r.name} - ${r.error ?? r.note}`, LINE)),
+        ...(missed.length > 2 ? [`+${missed.length - 2} more not sent`] : []),
+      ]
+      const items = sentChoices(f)
+      return items.length
+        ? { layout: 'textlist', text: lines.join('\n'), items, menu: [] }
+        : { layout: 'text', text: [...lines, '', 'tap = continue'].join('\n'), menu: [] }
     }
     case 'card': {
       const card = find(state, s.cardId)
@@ -264,13 +512,21 @@ export function view(state: State): View {
       const card = find(state, s.cardId)
       const who = card?.customer ?? 'customer'
       const secs = (s.heardMs / 1000).toFixed(1)
+      if (s.heard && card && card.channel !== 'phone') {
+        return {
+          layout: 'textlist',
+          text: [`New reply to ${who}:`, `"${cut(s.heard, 140)}"`, 'hold = say it again · double tap = back'].join('\n'),
+          items: [cutBytes(`Send to ${who}`)],
+          menu: [],
+        }
+      }
       const status = s.micError
         ? 'Microphone not available. Hold to try again, or edit on your phone.'
         : s.listening
-        ? `Listening… ${secs} s`
-        : s.heardMs > 0
-          ? `Heard ${secs} s. Voice-to-text is not wired yet; the reply is unchanged.`
-          : 'Hold the touchpad and say the new reply.'
+          ? `Listening… ${secs} s`
+          : s.thinking
+            ? 'Got it. Turning it into text…'
+            : (s.note ?? 'Hold the touchpad and say the new reply.')
       return { layout: 'text', text: [`Edit reply to ${who}`, '', status, '', 'hold = speak · double tap = back'].join('\n'), menu: [] }
     }
     case 'result':
