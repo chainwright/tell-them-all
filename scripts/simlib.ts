@@ -6,12 +6,12 @@ import { inflateSync } from 'node:zlib'
 import { writeFileSync, mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { AddressInfo } from 'node:net'
-import type { Server } from 'node:http'
 import { openDb, type Db } from '../server/db.ts'
 import { createAppServer } from '../server/http.ts'
 import { FakeBotApi } from '../server/telegram/botApi.ts'
 import { handleUpdate, type IngestOptions } from '../server/ingest.ts'
-import { loadFixture } from '../server/fixtures.ts'
+import { loadFixture, loadFixtureOrders, seedOrders } from '../server/fixtures.ts'
+import type { AppServer, ServerOptions } from '../server/http.ts'
 
 export const ROOT = new URL('..', import.meta.url).pathname
 export const SIM_PORT = Number(process.env.SIM_PORT ?? 9898)
@@ -24,7 +24,7 @@ export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const children: ChildProcess[] = []
 /** Simulator stdout/stderr, for debugging. */
 export const simOut: string[] = []
-let httpServer: Server | undefined
+let httpServer: AppServer | undefined
 
 export function cleanup(): void {
   for (const c of children) if (!c.killed) c.kill('SIGTERM')
@@ -42,11 +42,16 @@ export interface Backend {
   db: Db
   bot: FakeBotApi
   base: string
+  server: AppServer
 }
 
-export async function startBackend(fixtures: string[], ingest: IngestOptions = {}): Promise<Backend> {
+export type BackendExtras = Pick<ServerOptions, 'catalogue' | 'transcriber' | 'sttLanguage' | 'cancelWindowMs' | 'log'>
+
+export async function startBackend(fixtures: string[], ingest: IngestOptions = {}, extras: BackendExtras = {}): Promise<Backend> {
   const db = openDb(':memory:')
   const bot = new FakeBotApi()
+  // Orders already on the list come first, so the week's "paid" messages don't make new cards.
+  for (const f of fixtures) seedOrders(db, loadFixtureOrders(join(ROOT, f)))
   for (const f of fixtures) for (const u of loadFixture(join(ROOT, f))) handleUpdate(db, u, ingest)
   httpServer = createAppServer({
     db,
@@ -54,12 +59,13 @@ export async function startBackend(fixtures: string[], ingest: IngestOptions = {
     allowedOrigins: [`http://127.0.0.1:${VITE_PORT}`, `http://localhost:${VITE_PORT}`],
     ingest,
     devRoutes: true,
+    ...extras,
   })
   await new Promise<void>((r, j) => {
     httpServer!.once('error', j)
     httpServer!.listen(API_PORT, '127.0.0.1', () => r())
   })
-  return { db, bot, base: `http://127.0.0.1:${(httpServer.address() as AddressInfo).port}` }
+  return { db, bot, server: httpServer, base: `http://127.0.0.1:${(httpServer.address() as AddressInfo).port}` }
 }
 
 async function waitHttp(url: string, timeoutMs: number): Promise<void> {

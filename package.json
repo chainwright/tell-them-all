@@ -18,9 +18,11 @@
     "simulate": "evenhub-simulator http://127.0.0.1:5173",
     "sim-check": "node scripts/sim-check.ts",
     "sim-orders": "node scripts/sim-orders.ts",
+    "sim-batch": "node scripts/sim-batch.ts",
     "probes": "node scripts/probes.ts",
     "demo": "node scripts/demo.ts",
-    "feed": "node scripts/feed.ts"
+    "feed": "node scripts/feed.ts",
+    "build-whisper": "sh scripts/build-whisper.sh"
   },
   "dependencies": {
     "@evenrealities/even_hub_sdk": "0.0.16"

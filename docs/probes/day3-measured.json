@@ -1,0 +1,29 @@
+{
+ "date": "2026-11-23T14:50:58.357Z",
+ "stt": "whisper.cpp v1.9.5, ggml-small-q5_1, 4 threads, CPU",
+ "phraseSeconds": 0.71,
+ "heard": [
+  "batch shipped.",
+  "batch shipped."
+ ],
+ "sttMs": [
+  1319,
+  1232
+ ],
+ "releaseToCardMs": [
+  1372,
+  1374
+ ],
+ "sendTapToAllSentMs": 5024,
+ "serverAcceptToLastSentMs": 5004,
+ "cancelWindowMs": 5000,
+ "sendPhaseMs": 4,
+ "machinePhraseToAllSentMs": 6398,
+ "recipients": {
+  "total": 9,
+  "sent": 8,
+  "notSent": [
+   "Lena"
+  ]
+ }
+}
