@@ -10,12 +10,16 @@
     {
       "name": "network",
       "desc": "Talks to the shop's own Tell-them-all server, which holds the Telegram connection. No other domain is contacted.",
-      "whitelist": ["http://127.0.0.1:8787"]
+      "whitelist": [
+        "https://tellthemall.automate-ai.live"
+      ]
     },
     {
       "name": "g2-microphone",
-      "desc": "Hold-to-talk: records only while the wearer holds the touchpad, to change a reply by voice."
+      "desc": "Hold-to-talk or tap-to-talk: records only while you talk, to say a shop update (\"batch shipped\") or a reply to a customer. The audio is turned into text on your shop server and then deleted."
     }
   ],
-  "supported_languages": ["en"]
+  "supported_languages": [
+    "en"
+  ]
 }

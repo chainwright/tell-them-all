@@ -1,0 +1,5 @@
+{
+  "about": "The one backend origin the glasses app talks to. backendOrigin goes into the store build (app/app.json whitelist, default server address); devBackendOrigin is used by npm run dev and the simulator scripts. Change backendOrigin, then run npm run manifest.",
+  "backendOrigin": "https://tellthemall.automate-ai.live",
+  "devBackendOrigin": "http://127.0.0.1:8787"
+}

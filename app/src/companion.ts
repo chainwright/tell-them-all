@@ -29,13 +29,16 @@ export function initCompanion(onSaved: () => void): void {
       <p class="note">The glasses show one waiting chat at a time. Nothing is sent without a tap on the glasses.
       The server keeps chat messages only to build your order list; customers can reply STOP.</p>
     </main>`
-  ;(document.getElementById('server') as HTMLInputElement).value = s.server
+  const serverBox = document.getElementById('server') as HTMLInputElement
+  serverBox.value = s.server
+  // The store build may only talk to the origin in its whitelist: the address is fixed there.
+  if (import.meta.env.PROD) serverBox.readOnly = true
   ;(document.getElementById('key') as HTMLInputElement).value = s.key
   statusEl = document.getElementById('status')
   document.getElementById('pair')?.addEventListener('submit', (e) => {
     e.preventDefault()
     saveSettings({
-      server: (document.getElementById('server') as HTMLInputElement).value.trim(),
+      server: import.meta.env.PROD ? (import.meta.env.VITE_API_BASE as string) : (document.getElementById('server') as HTMLInputElement).value.trim(),
       key: (document.getElementById('key') as HTMLInputElement).value.trim(),
     })
     onSaved()

@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs'
 import { openDb } from './db.ts'
+import { checkPublicUrl } from './config.ts'
 import { createAppServer } from './http.ts'
 import { FakeBotApi, HttpBotApi, type BotApi } from './telegram/botApi.ts'
 import { loadCatalogue, makeOrderDetector } from './orders.ts'
@@ -15,6 +16,11 @@ const fake = token === ''
 
 if (!fake && !env.WEBHOOK_SECRET) {
   console.error('WEBHOOK_SECRET is required when TELEGRAM_BOT_TOKEN is set.')
+  process.exit(2)
+}
+const publicUrlProblem = checkPublicUrl(env.PUBLIC_URL, !fake)
+if (publicUrlProblem) {
+  console.error(publicUrlProblem)
   process.exit(2)
 }
 if (!fake && !env.APP_KEY) {
@@ -55,5 +61,5 @@ const server = createAppServer({
 })
 
 server.listen(port, host, () => {
-  console.log(`[server] listening on http://${host}:${port} (${fake ? 'fake Telegram, dev routes on' : 'real Telegram'})`)
+  console.log(`[server] listening on http://${host}:${port} (${fake ? 'fake Telegram, dev routes on' : `real Telegram, public origin ${env.PUBLIC_URL}`})`)
 })

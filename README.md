@@ -174,6 +174,7 @@ curl -X POST http://127.0.0.1:8787/dev/fact -d '{"text":"batch shipped"}'   # sa
 | `WEBHOOK_SECRET` | Required with a token; passed as `secret_token` in `setWebhook` and checked on every update |
 | `APP_KEY` | Required with a token; the pairing key the seller types into the app's phone page |
 | `BOT_USERNAME` | Shop bot username, for the "get updates" link |
+| `PUBLIC_URL` | Required with a token: the server's HTTPS origin, the same as `backendOrigin` in `tta.config.json` |
 | `ALLOWED_ORIGINS` | CORS origins of the glasses app, comma separated |
 | `DB_PATH` | SQLite file (default `data/tell-them-all.sqlite`) |
 | `CATALOGUE_PATH` | The seller's items, the words customers use for them, and optionally stock, price and the Ukrainian / Russian name (default `data/catalogue.json`; without it, order detection is off) |
@@ -182,7 +183,21 @@ curl -X POST http://127.0.0.1:8787/dev/fact -d '{"text":"batch shipped"}'   # sa
 | `STT_LANGUAGE` | Language for speech-to-text: `en` (default), `uk`, `ru`, or `auto` |
 | `WHISPER_THREADS` | CPU threads for whisper (default 4) |
 
-The seller connects the bot in Telegram > Settings > Telegram Business > Chatbots. Telegram dropped the Premium requirement for Business bots in Bot API 10.0. The server's HTTPS origin goes into `app/app.json` (network whitelist).
+The seller connects the bot in Telegram > Settings > Telegram Business > Chatbots. Telegram dropped the Premium requirement for Business bots in Bot API 10.0.
+
+### Backend domain (store build)
+
+The glasses app talks to one origin only. It is set once in `tta.config.json`:
+
+| Key | Value | Used by |
+|---|---|---|
+| `backendOrigin` | `https://tellthemall.automate-ai.live` | `app/app.json` network whitelist (`npm run manifest` writes it), the default server address of `npm run build`, and the server's `PUBLIC_URL` |
+| `devBackendOrigin` | `http://127.0.0.1:8787` | `npm run dev`, the simulator scripts |
+
+- The Even Hub rules want full HTTPS origins with no wildcards and no paths; `npm test` checks the config and that `app/app.json` whitelists exactly `backendOrigin`.
+- The server refuses to start with a real `TELEGRAM_BOT_TOKEN` unless `PUBLIC_URL` is that HTTPS origin (Telegram's webhook needs HTTPS too). TLS is terminated in front of the Node server (any reverse proxy).
+- In the store build the phone page shows the server address read-only: it can only be the whitelisted one.
+- The domain is not live yet: pointing it at a running server is the owner's step (see "Limits").
 
 ## Measured (simulator, fake Telegram)
 
@@ -211,7 +226,7 @@ The other fixture phrases take 1.0-1.2 s each in whisper (`npm test`, `test/stt.
 - The server stores what the order list needs: the customer's first name, username, Telegram chat id, message text and date, orders, and opt-outs. Data stays in one SQLite file on the shop's own server.
 - The order confirmation tells the customer that the shop keeps messages to track orders, and that `STOP` stops updates.
 - Nothing is sent without a tap on the glasses. The seller can disconnect the bot at any time in Telegram.
-- The glasses app talks to one origin only, the shop's server (`app.json` whitelist, CORS on the server). It contains no API keys.
+- The glasses app talks to one origin only, the shop's server (`backendOrigin` in `tta.config.json`, the `app.json` whitelist, CORS on the server). It contains no API keys.
 - Microphone: used only while the wearer holds the touchpad (on the list, to say an update; on Edit, to say a reply). The audio goes to the shop's own server, is turned into text there by whisper.cpp, and is dropped. It is never stored.
 - Secrets come from environment variables. They are never logged and never committed.
 
