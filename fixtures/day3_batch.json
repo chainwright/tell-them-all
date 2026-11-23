@@ -386,7 +386,7 @@
   }
  ],
  "expected": {
-  "split": "Send 9: 6 bot · 2 chat · 1 phone",
+  "split": "2 from your Telegram, 6 from your shop bot, 1 you tell from your phone",
   "sent": [
    7201,
    7202,
@@ -401,7 +401,7 @@
    {
     "chatId": 7209,
     "name": "Lena",
-    "note": "quiet 24 h+, not on shop bot"
+    "note": "can't message from here (no message from them in 24 h)"
    }
   ]
  }

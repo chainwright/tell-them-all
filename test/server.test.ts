@@ -134,8 +134,8 @@ test('recipient split line never drops a name', () => {
   const db = seeded()
   handleUpdate(db, bizMsg(7003, 'Jonas', 'hello', 31, 25 * 3600))
   const split = splitRecipients(db, [7001, 7002, 7003], now())
-  assert.equal(splitLine(split), 'Send 3: 2 chat · 1 phone')
-  assert.deepEqual(split.phone, [{ chatId: 7003, note: 'quiet 24 h+, not on shop bot' }])
+  assert.equal(splitLine(split), '2 from your Telegram, 1 you tell from your phone')
+  assert.deepEqual(split.phone, [{ chatId: 7003, note: "can't message from here (no message from them in 24 h)" }])
 })
 
 test('a failed send keeps the card in the list', async () => {

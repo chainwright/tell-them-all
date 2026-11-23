@@ -41,12 +41,12 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 test('"batch shipped": nine paid orders, split 6 bot · 2 chat · 1 phone, nobody dropped', () => {
   const { f } = service()
   const out = fact(f, 'batch shipped')
-  assert.equal(out.headline, '9 orders -> SHIPPED')
+  assert.equal(out.headline, 'Shipped today: 9 paid orders')
   assert.equal(out.arithmetic, '9 bought = 9')
   assert.equal(out.split, expected.split)
   assert.equal(out.recipients.length, 9)
   const lena = out.recipients.find((r) => r.name === 'Lena')
-  assert.deepEqual([lena?.channel, lena?.status, lena?.note], ['phone', 'not_sent', 'quiet 24 h+, not on shop bot'])
+  assert.deepEqual([lena?.channel, lena?.status, lena?.note], ['phone', 'not_sent', "can't message from here (no message from them in 24 h)"])
   assert.ok(!out.recipients.some((r) => r.name === 'Ben'), 'Ben only asked; he has no order')
   // Exact text per person, in their language, with the tracking number where there is one.
   const by = Object.fromEntries(out.recipients.map((r) => [r.name, r.text]))
@@ -136,7 +136,7 @@ test('preview: removing a name changes the count; removed people get nothing and
   const out = fact(f, 'batch shipped')
   const jonas = out.recipients.find((r) => r.name === 'Jonas')!
   const s = await f.act(out.id, { action: 'skip', clientActionId: 'k', chatId: jonas.chatId })
-  assert.equal(s.fanout?.split, 'Send 8: 6 bot · 1 chat · 1 phone')
+  assert.equal(s.fanout?.split, '1 from your Telegram, 6 from your shop bot, 1 you tell from your phone')
   await f.act(out.id, { action: 'send', clientActionId: 's', shown: shownOf(s.fanout!) })
   await wait(60)
   await f.settle(out.id)
@@ -224,7 +224,7 @@ test('HTTP: PCM chunks -> /api/voice -> STT -> fan-out card -> send -> all sent'
     assert.equal(stt.calls[0].bytes, pcm.length, 'transcriber got the whole phrase')
     assert.match(stt.calls[0].opts?.prompt ?? '', /Anna/)
     assert.equal(end.ok, true)
-    assert.equal(end.fanout?.headline, '9 orders -> SHIPPED')
+    assert.equal(end.fanout?.headline, 'Shipped today: 9 paid orders')
     const inbox = (await (await fetch(`${base}/api/inbox`)).json()) as { fanouts: Fanout[] }
     assert.equal(inbox.fanouts[0].id, end.fanout?.id)
     const s = (await post(`/api/fanouts/${end.fanout!.id}/action`, { action: 'send', clientActionId: 'x', shown: shownOf(end.fanout!) })) as unknown as FanoutActionResponse

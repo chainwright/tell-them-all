@@ -29,7 +29,8 @@ export type SetupReason = 'connecting' | 'no_server' | 'not_paired' | 'no_shop'
 
 export type Screen =
   | { name: 'setup'; reason: SetupReason }
-  | { name: 'inbox' }
+  /** `page`: which five rows of a long list. */
+  | { name: 'inbox'; page?: number }
   /** `page`: which page of a long card; `confirm`: "Send to Anna?" after a tap that named no row. */
   | { name: 'card'; cardId: number; page?: number; confirm?: boolean; note?: string }
   | { name: 'edit'; cardId: number; listening: boolean; heardMs: number; micError?: boolean; thinking?: boolean; heard?: string; note?: string; page?: number; confirm?: boolean }
@@ -125,7 +126,7 @@ export interface View {
 export const MENU_REFRESH = 1
 export const MENU_PRIVACY = 2
 const MAIN_MENU: MenuItem[] = [
-  { itemName: 'Refresh', itemID: MENU_REFRESH },
+  { itemName: 'Check for new messages', itemID: MENU_REFRESH },
   { itemName: 'Privacy', itemID: MENU_PRIVACY },
 ]
 
@@ -313,7 +314,16 @@ export function when(atS: number | undefined, now = Date.now()): string {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
 
-const KIND_PREFIX: Partial<Record<Card['kind'], string>> = { exception: 'Answer · ', ask_again: 'Again · ', remind: 'Remind · ', paid: 'Paid? · ' }
+// What the row asks of her, in words (cold test: "Answer ·" read as "an answer is ready").
+const KIND_PREFIX: Record<Card['kind'], string> = {
+  answer: 'Ready · ',
+  reply: 'Ready · ',
+  exception: 'Needs you · ',
+  ask_again: 'Asks again · ',
+  remind: 'Tell from phone · ',
+  add_order: 'New order · ',
+  paid: 'Says paid · ',
+}
 const STATUS_PREFIX: Partial<Record<Card['status'], string>> = {
   later: 'Later · ',
   failed: 'Not sent · ',
@@ -324,7 +334,11 @@ const STATUS_PREFIX: Partial<Record<Card['status'], string>> = {
 
 export function inboxLabel(card: Card): string {
   const prefix = STATUS_PREFIX[card.status] ?? KIND_PREFIX[card.kind] ?? ''
-  const what = card.kind === 'add_order' ? `order? ${card.item ?? ''}` : card.kind === 'remind' ? card.draft : card.quote
+  const what =
+    card.kind === 'add_order' ? `${card.item ?? ''}${card.paid ? ', says paid' : ''}`
+    : card.kind === 'paid' ? `${card.item ?? ''} - check your bank`
+    : card.kind === 'remind' ? card.draft
+    : card.quote
   return cutBytes(cut(`${prefix}${card.customer}: ${what}`, LINE))
 }
 
@@ -361,11 +375,11 @@ export function isSeen(state: State, f: Fanout): boolean {
   return state.seen?.[String(f.id)] === fanoutSig(f)
 }
 
-const CHANNEL_LABEL: Record<string, string> = { chat: 'your chat', bot: 'shop bot', phone: 'phone only' }
+const CHANNEL_LABEL: Record<string, string> = { chat: 'from your Telegram', bot: 'from your shop bot', phone: 'not from the glasses' }
 
 export function fanoutLabel(f: Fanout): string {
   const what =
-    f.status === 'scheduled' ? 'Sending soon' : f.status === 'sending' ? 'Sending' : f.status === 'later' ? 'Later' : 'Update'
+    f.status === 'scheduled' ? 'Sending soon' : f.status === 'sending' ? 'Sending' : f.status === 'later' ? 'Later' : 'Not sent yet'
   return cutBytes(cut(`${what} · ${f.headline}`, LINE))
 }
 
@@ -400,6 +414,18 @@ function sentChoices(f: Fanout): string[] {
 
 const terminal = (f?: Fanout) => !f || f.status === 'sent' || f.status === 'cancelled'
 const cardWaiting = (c?: Card) => c?.status === 'scheduled' || c?.status === 'sending'
+
+/** At most MAX_ROWS rows: with more, four rows and a fifth "More" row that pages on (and back to the top). */
+export function inboxPage(total: number, page: number): { from: number; to: number; more?: string; next: number } {
+  if (total <= MAX_ROWS) return { from: 0, to: total, next: 0 }
+  const per = MAX_ROWS - 1
+  const pages = Math.ceil(total / per)
+  const p = ((page % pages) + pages) % pages
+  const from = p * per
+  const to = Math.min(total, from + per)
+  const rest = total - to
+  return { from, to, more: rest > 0 ? `More: ${rest} more waiting` : 'Back to the first', next: (p + 1) % pages }
+}
 
 export function isRoot(screen: Screen): boolean {
   return screen.name === 'inbox' || screen.name === 'setup'
@@ -514,8 +540,11 @@ export function reduce(state: State, input: Input): { state: State; effects: Eff
         ...state.cards.map((c) => ({ kind: 'card' as const, c })),
       ]
       if (input.type === 'click' && rows.length > 0) {
-        const labels = rows.map((r) => (r.kind === 'fanout' ? fanoutLabel(r.f) : inboxLabel(r.c)))
-        const row = pickByLabel(labels, input, rows)
+        const pg = inboxPage(rows.length, s.page ?? 0)
+        const shownRows = rows.slice(pg.from, pg.to)
+        const labels = [...shownRows.map((r) => (r.kind === 'fanout' ? fanoutLabel(r.f) : inboxLabel(r.c))), ...(pg.more ? [pg.more] : [])]
+        if (pg.more && (input.index === labels.length - 1 || input.itemName === pg.more)) return to({ name: 'inbox', page: pg.next })
+        const row = pickByLabel(labels.slice(0, shownRows.length), input, shownRows)
         if (row?.kind === 'card') {
           if (cardWaiting(row.c)) return to({ name: 'countdown', cardId: row.c.id }, [{ type: 'watch_card', id: row.c.id }])
           return to({ name: 'card', cardId: row.c.id })
@@ -729,14 +758,14 @@ const SETUP_TEXT: Record<SetupReason, string[]> = {
   ],
 }
 
-const replyHead = (card: Card) => (card.channel === 'chat' ? 'Reply via your chat:' : 'Reply via shop bot:')
+const replyHead = (card: Card) => (card.channel === 'chat' ? 'You send from your Telegram:' : 'Your shop bot sends:')
 
 /** The lines of a card, top to bottom. Only the customer's quote may be cut; what goes out never is. */
 function cardLines(card: Card, now: number): Ln[] {
   const lines: Ln[] = []
   const draftLines = (draft: string) =>
     card.channel === 'phone'
-      ? [L(cut(`Can't message from here: ${card.channelNote}.`, LINE)), L('Tell them from your phone, then tap Done.')]
+      ? [...wrapped(`${card.channelNote[0]?.toUpperCase() ?? ''}${card.channelNote.slice(1)}.`, MID), ...(card.kind === 'add_order' ? [] : [L('Tell them from your phone, then tap Done.')])]
       : wrapped(`${replyHead(card)} "${draft}"`, BRIGHT)
   if (card.status === 'unknown') {
     return [L(cut(`${card.customer}: "${card.quote}"`, LINE), DIM), ...wrapped(card.result ?? `Not sure it reached ${card.customer} - check the chat`, BRIGHT), L('Look in the chat on your phone.', MID)]
@@ -792,10 +821,13 @@ export function view(state: State, now = Date.now()): View {
       if (state.cards.length === 0 && fanouts.length === 0) {
         return textView(['Nothing waiting.', 'New Telegram chats show up here.', '', 'hold = say an update ("batch shipped")', 'double tap = exit'].map((t) => L(t, BRIGHT)), MAIN_MENU)
       }
-      const waiting = state.cards.filter((c) => c.status !== 'later').length
-      const head = waiting === state.cards.length ? `${waiting} waiting · hold = say an update` : `${waiting} waiting · ${state.cards.length - waiting} later · hold = speak`
-      const items = [...fanouts.map(fanoutLabel), ...state.cards.map(inboxLabel)].slice(0, 20)
-      return listView([L(head, DIM)], items, MAIN_MENU, { listUnderText: true })
+      const waiting = new Set(state.cards.filter((c) => c.status !== 'later').map((c) => c.chatId)).size
+      const later = state.cards.filter((c) => c.status === 'later').length
+      const head = `${waiting} customer${waiting === 1 ? '' : 's'} waiting${later ? ` · ${later} later` : ''} · tap one to answer`
+      const labels = [...fanouts.map(fanoutLabel), ...state.cards.map(inboxLabel)]
+      const pg = inboxPage(labels.length, s.page ?? 0)
+      const items = [...labels.slice(pg.from, pg.to), ...(pg.more ? [pg.more] : [])]
+      return listView([L(cut(head, LINE), MID), L('Tell everyone at once: hold and say "batch shipped"', DIM)], items, MAIN_MENU, { listUnderText: true })
     }
     case 'say': {
       const secs = (s.heardMs / 1000).toFixed(1)
@@ -818,7 +850,7 @@ export function view(state: State, now = Date.now()): View {
       const plus = f.arithmetic.includes('+') || f.arithmetic.includes('·')
       const lines: Ln[] = [
         ...(s.note ? [L(cut(s.note, LINE), BRIGHT)] : []),
-        L(cut(`You said: "${f.heard}"`, LINE), DIM),
+        L(cut(`Heard: "${f.heard}"`, LINE), DIM),
         ...wrapped(plus ? `${f.headline} · ${f.arithmetic}` : f.headline, BRIGHT),
         ...(live.length ? wrapped(`To: ${nameList(live)}`, MID) : [L('Nobody here can be messaged from the glasses.', MID)]),
         ...(phone.length ? wrapped(`Not sent: ${nameList(phone)} - ${phone[0].note}`, MID) : []),
@@ -849,8 +881,8 @@ export function view(state: State, now = Date.now()): View {
         r.channel === 'phone'
           ? [L(cut(`Not sent: ${r.note}.`, LINE), MID), L(s.note ? cut(s.note, LINE) : 'tap = remind me to tell them', DIM)]
           : r.skip
-            ? [L(cut(`REMOVED. tap = put ${r.name} back`, LINE), MID)]
-            : [L(cut(`tap = remove ${r.name}`, LINE), DIM)]
+            ? [L(cut(`Left out. tap = put ${r.name} back`, LINE), MID)]
+            : [L(cut(`tap = leave ${r.name} out`, LINE), DIM)]
       const lines: Ln[] = [
         L(cut(`${s.index + 1}/${n} · ${r.name} · ${CHANNEL_LABEL[r.channel]}${r.why === 'asked' ? ' · asked' : ''}`, LINE), MID),
         ...wrapped(`"${r.text}"`, r.skip ? DIM : BRIGHT),

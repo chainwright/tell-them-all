@@ -59,10 +59,10 @@ test('Send emits one act effect and shows progress; Later is its own action', ()
 })
 
 test('an unreachable customer gets no Send button and an honest reason', () => {
-  const s: State = { ...inbox([card(1, { channel: 'phone', channelNote: 'quiet 24 h+, not on shop bot' })]), screen: { name: 'card', cardId: 1 } }
+  const s: State = { ...inbox([card(1, { channel: 'phone', channelNote: "can't message from here (no message from them in 24 h)" })]), screen: { name: 'card', cardId: 1 } }
   const v = view(s)
   assert.deepEqual(v.items, ['Done, told from phone', 'Later'])
-  assert.match(v.text, /Can't message from here: quiet 24 h\+/)
+  assert.match(v.text.replace(/\n/g, ' '), /Can't message from here \(no message from them in 24 h\)/)
   assert.deepEqual(reduce(s, { type: 'click', index: 0 }).effects, [{ type: 'act', cardId: 1, action: 'done' }])
 })
 

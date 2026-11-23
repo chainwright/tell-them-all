@@ -80,7 +80,7 @@ test('order confirmation: deep link, privacy line, STOP; nobody dropped silently
   assert.match(anna.text, /t\.me\/demo_shop_bot\?start=c7101/)
   assert.match(anna.text, /I keep our messages only for your order/)
   assert.match(anna.text, /reply STOP/)
-  assert.match(results.Lena, /Not sent: Lena - quiet 24 h\+, not on shop bot/)
+  assert.match(results.Lena, /Not sent: Lena - can't message from here \(no message from them in 24 h\)/)
   assert.match(results.Sara, /Sara said STOP, not messaged/)
 })
 
@@ -88,12 +88,12 @@ test('recipient split for the open orders: bot · chat · phone, with the 24 h r
   const db = week()
   const bot = new FakeBotApi()
   for (const c of listInbox(db).filter((c) => c.kind === 'add_order')) await actOnCard(db, bot, c.id, { action: 'add_order', clientActionId: `a${c.id}`, shown: c.draft })
-  assert.equal(listOrders(db).split, 'Send 6: 4 chat · 2 phone')
+  assert.equal(listOrders(db).split, '4 from your Telegram, 2 you tell from your phone')
   const lena = listOrders(db).orders.find((o) => o.customer === 'Lena')!
   assert.equal(lena.channel, 'phone')
   // Lena opens the shop bot through the link in her confirmation: now the bot can reach her.
   handleUpdate(db, { update_id: 900, message: { message_id: 1, date: Math.floor(Date.now() / 1000), chat: { id: 7104, type: 'private', first_name: 'Lena' }, text: '/start c7104' } })
-  assert.equal(listOrders(db).split, 'Send 6: 1 bot · 4 chat · 1 phone')
+  assert.equal(listOrders(db).split, '4 from your Telegram, 1 from your shop bot, 1 you tell from your phone')
   assert.equal(listOrders(db).orders.find((o) => o.customer === 'Sara')!.channelNote, 'said STOP')
 })
 

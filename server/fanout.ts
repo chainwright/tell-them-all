@@ -93,14 +93,6 @@ export function messageFor(fact: Fact, name: string, lang: Lang, items: string[]
   }
 }
 
-const LABEL: Record<FactKind, string> = {
-  shipped: 'SHIPPED',
-  delay: 'DELAYED',
-  sold_out: 'SOLD OUT',
-  back: 'BACK IN STOCK',
-  pickup_closed: 'PICKUP CLOSED',
-}
-
 interface Pick {
   chatId: number
   name: string
@@ -243,18 +235,19 @@ export class FanoutService {
       const unpaid = fact.kind === 'shipped' ? orders.filter((o) => !o.paid) : []
       for (const o of ready) add(o.chat_id, o.first_name, 'bought', o.item, o.tracking)
       const people = byChat.size
-      headline = `${ready.length} order${ready.length === 1 ? '' : 's'} -> ${LABEL[fact.kind]}`
+      const n = ready.length
+      headline = fact.kind === 'shipped' ? `Shipped today: ${n} paid order${n === 1 ? '' : 's'}` : `Pickup closed today: ${n} order${n === 1 ? '' : 's'}`
       arithmetic = `${people} bought = ${people}`
       if (unpaid.length) {
         const names = [...new Set(unpaid.map((o) => o.first_name))]
-        arithmetic += ` · unpaid, left out: ${names.slice(0, 2).join(', ')}${names.length > 2 ? ` +${names.length - 2}` : ''}`
+        arithmetic += ` · not paid, left out: ${names.join(', ')}`
       }
     } else if (fact.kind === 'delay') {
       for (const o of orders) add(o.chat_id, o.first_name, 'bought', o.item, null)
       const bought = byChat.size
       for (const a of this.askers((t) => ASKED_ABOUT_ORDER.test(t))) if (!byChat.has(a.chatId) && narrow(a.chatId)) add(a.chatId, a.name, 'asked')
       const asked = byChat.size - bought
-      headline = `${bought} order${bought === 1 ? '' : 's'}${fact.when ? ` -> ${fact.when}` : ' -> DELAYED'}`
+      headline = fact.when ? `Ships ${fact.when}: ${bought} order${bought === 1 ? '' : 's'}` : `Delayed: ${bought} order${bought === 1 ? '' : 's'}`
       arithmetic = asked ? `${bought} bought + ${asked} asked = ${bought + asked}` : `${bought} bought = ${bought}`
     } else {
       const item = this.catalogue.find((c) => c.name === fact.item)
@@ -267,7 +260,7 @@ export class FanoutService {
       const limited = fact.kind === 'back' && fact.count ? picks.slice(0, fact.count) : picks
       byChat.clear()
       for (const p of limited) byChat.set(p.chatId, p)
-      headline = `${fact.item} -> ${LABEL[fact.kind]}${fact.kind === 'back' && fact.count ? ` (${fact.count} left)` : ''}`
+      headline = fact.kind === 'back' ? `Back in stock: ${fact.item}${fact.count ? ` (${fact.count} left)` : ''}` : `Sold out: ${fact.item}`
       arithmetic = `${byChat.size} asked = ${byChat.size}${limited.length < picks.length ? ` · first ${limited.length} of ${picks.length}` : ''}`
     }
     return { picks: [...byChat.values()], headline, arithmetic }

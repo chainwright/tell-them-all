@@ -38,13 +38,14 @@ export function reachFor(db: Db, chatId: number, nowS: number, purpose: 'reply' 
 
   const inWindow = chat.last_in_at !== null && nowS - chat.last_in_at < REPLY_WINDOW_S
   if (chat.bc && chat.is_enabled && chat.can_reply && inWindow) {
-    return { channel: 'chat', note: 'your chat', businessConnectionId: chat.bc }
+    return { channel: 'chat', note: 'your Telegram', businessConnectionId: chat.bc }
   }
-  if (chat.sub) return { channel: 'bot', note: 'shop bot' }
+  if (chat.sub) return { channel: 'bot', note: 'your shop bot' }
 
-  if (!chat.bc || !chat.is_enabled) return { channel: 'phone', note: 'bot not connected to this chat' }
-  if (!chat.can_reply) return { channel: 'phone', note: 'bot has no reply right' }
-  return { channel: 'phone', note: 'quiet 24 h+, not on shop bot' }
+  if (!chat.bc || !chat.is_enabled) return { channel: 'phone', note: "can't message from here (shop bot not linked to this chat)" }
+  if (!chat.can_reply) return { channel: 'phone', note: "can't message from here (shop bot may not reply)" }
+  // Telegram lets the bot answer only within 24 h of their last message.
+  return { channel: 'phone', note: "can't message from here (no message from them in 24 h)" }
 }
 
 export interface RecipientSplit {
@@ -65,12 +66,11 @@ export function splitRecipients(db: Db, chatIds: number[], nowS: number): Recipi
   return split
 }
 
-/** `Send 9: 6 bot · 2 chat · 1 phone` (zero groups are left out). */
+/** Who gets it how, in words: "2 from your Telegram, 6 from your shop bot, 1 you tell from your phone". */
 export function splitLine(split: RecipientSplit): string {
-  const total = split.chat.length + split.bot.length + split.phone.length
   const parts: string[] = []
-  if (split.bot.length) parts.push(`${split.bot.length} bot`)
-  if (split.chat.length) parts.push(`${split.chat.length} chat`)
-  if (split.phone.length) parts.push(`${split.phone.length} phone`)
-  return `Send ${total}: ${parts.join(' · ')}`
+  if (split.chat.length) parts.push(`${split.chat.length} from your Telegram`)
+  if (split.bot.length) parts.push(`${split.bot.length} from your shop bot`)
+  if (split.phone.length) parts.push(`${split.phone.length} you tell from your phone`)
+  return parts.length === 1 && !split.phone.length ? `All ${parts[0]}` : parts.join(', ')
 }

@@ -27,14 +27,14 @@ const CARDS: Card[] = [
   card(3, { kind: 'ask_again', customer: 'Olena', topic: 'status', quote: 'when will mine ship?', draft: told, toldText: told, toldAt: nowS - 600, askedAt: nowS - 7200 }),
   card(4, { kind: 'ask_again', customer: 'Tom', topic: 'status', quote: 'has it shipped?', draft: 'Hi Tom, yes - your blue mug shipped.', toldText: 'Hi Tom, sorry - orders ship on Monday.', toldAt: nowS - 86400 * 2, askedAt: nowS - 60, factLine: 'Your list: blue mug - shipped since' }),
   card(5, { kind: 'exception', customer: 'Priya', topic: 'shipping', quote: 'Do you ship to Norway?', draft: '', missing: 'Norway is not in your shipping list' }),
-  card(6, { kind: 'exception', customer: 'Lena', topic: 'other', quote: 'custom mug?', draft: '', missing: 'Not in your list', channel: 'phone', channelNote: 'quiet 24 h+, not on shop bot' }),
+  card(6, { kind: 'exception', customer: 'Lena', topic: 'other', quote: 'custom mug?', draft: '', missing: 'Not in your list', channel: 'phone', channelNote: "can't message from here (no message from them in 24 h)" }),
   card(7, { kind: 'add_order', customer: 'Sara', quote: "I'll take the bowl, paid", item: 'speckled bowl', paid: true, draft: 'Thanks Sara! Order noted.' }),
-  card(8, { kind: 'remind', customer: 'Ben', quote: 'tell from your phone (quiet 24 h+, not on shop bot)', draft: 'Hi Ben, your order shipped today!', channel: 'phone', channelNote: 'quiet 24 h+' }),
+  card(8, { kind: 'remind', customer: 'Ben', quote: "tell from your phone (can't message from here (no message from them in 24 h))", draft: 'Hi Ben, your order shipped today!', channel: 'phone', channelNote: 'quiet 24 h+' }),
   card(9, { kind: 'reply', customer: 'Jonas', quote: 'Hello?', draft: "Hi Jonas, thanks! I'll get back to you in a minute." }),
 ]
 
 const rec = (chatId: number, name: string, channel: FanoutRecipient['channel'], status: FanoutRecipient['status']): FanoutRecipient => ({
-  chatId, name, channel, note: channel === 'phone' ? 'quiet 24 h+, not on shop bot' : 'shop bot', text: `Hi ${name}, shipped!`, why: 'bought', skip: false, status,
+  chatId, name, channel, note: channel === 'phone' ? "can't message from here (no message from them in 24 h)" : 'shop bot', text: `Hi ${name}, shipped!`, why: 'bought', skip: false, status,
 })
 const fanout = (id: number, status: Fanout['status'], recStatus: FanoutRecipient['status'] = 'pending'): Fanout => ({
   id, kind: 'shipped', heard: 'batch shipped', headline: '3 orders -> SHIPPED', arithmetic: '3 bought = 3', split: 'Send 3: 2 bot · 1 phone', status,
@@ -60,7 +60,7 @@ test('ask again with a newer fact: "Send update" with the new text; asked before
   const v = view(on({ name: 'card', cardId: 4 }), NOW)
   assert.match(v.text, /You told Tom 2 d ago: "Hi Tom, sorry - orde/)
   assert.match(v.text, /Your list: blue mug - shipped since/)
-  assert.match(flat(v), /Reply via your chat: "Hi Tom, yes - your blue mug shipped\."/)
+  assert.match(flat(v), /You send from your Telegram: "Hi Tom, yes - your blue mug shipped\."/)
   assert.deepEqual(v.items, ['Send update to Tom', 'Edit', 'Later'])
   const before = view(on({ name: 'card', cardId: 3 }), NOW)
   assert.match(before.text, /Your update at \d\d:\d\d answered it/)
@@ -70,7 +70,7 @@ test('ask again with a newer fact: "Send update" with the new text; asked before
 test('answer from the list shows the row it used; exception says what is missing and answers by voice', () => {
   const a = view(on({ name: 'card', cardId: 1 }), NOW)
   assert.equal(a.text.split('\n')[1], 'Your list: blue mug - 2 left')
-  assert.equal(a.text.split('\n').slice(2).join(' '), 'Reply via your chat: "Hi C1, yes, the blue mug is in stock - 2 left. Shall I keep one for you?"')
+  assert.equal(a.text.split('\n').slice(2).join(' '), 'You send from your Telegram: "Hi C1, yes, the blue mug is in stock - 2 left. Shall I keep one for you?"')
   assert.deepEqual(a.items, ['Send to C1', 'Edit', 'Later'])
   const e = view(on({ name: 'card', cardId: 5 }), NOW)
   assert.equal(flat(e), 'Priya: "Do you ship to Norway?" Norway is not in your shipping list - answer by voice')
