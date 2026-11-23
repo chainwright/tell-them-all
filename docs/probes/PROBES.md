@@ -15,7 +15,11 @@ This page records only what the simulator showed. Hardware may differ, and nothi
 | Restart keeps state | We opened a card, killed the simulator and started it again without `?reset=1`. The first frame came back on the same card ("ready screen=card"), from `localStorage`. | `probe-07-after-restart.png` |
 | Root double tap | The app calls `shutDownPageContainer(1)`, and the simulator logs `ShutDownPageContainer`. Simulator 0.9.5 **does not draw the system exit dialog**: the framebuffer goes blank (lit pixels 3454 → 0). `sim-check` therefore asserts the call, not the dialog. | `check-04-after-root-double-tap.png` |
 
+| Swipe on a text page | On a text container that holds event capture and has nothing to scroll, `up` / `down` reach the app as scroll boundary events (`SCROLL_TOP_EVENT` / `SCROLL_BOTTOM_EVENT`). The preview uses this: 8 downs moved through all 9 messages (`sim-batch`). On a list, the firmware moves the highlight and the app gets nothing (see above). | `day3-05-preview-1.png`, `day3-06-preview-9-lena.png` |
+| Restart in the middle of a send | We tapped Send and killed the simulator 2.5 s into the 5 s window. The server sent all 8 anyway. After the restart the app came back on the same screen and showed the result. | `day3-07-countdown.png`, `day3-08-result-after-restart.png` |
+
 Other notes:
+- Mic, day 3: still no input device, so `sim-batch` opens the app with `?mic=feed`. The app opens the voice session as usual and ignores the failed `audioControl(true)`, and the script posts the PCM for it. The server path is the one the glasses use. The part from the G2 mic to `audioEvent` is not tested.
 - Emoji: a customer's "paid ✅" drew ✅ as an empty box (not dropped, as the docs say for unknown glyphs). The app now strips emoji from glasses text (`day2-02-add-order-card.png` is after the fix).
 - The first frame is our own "Connecting to your shop server…" page, then the list once the server answers. The display is never black.
 - Line height is about 27 px and the font is proportional. The card text, the draft and our 3-item action list fit on one screen.

@@ -16,7 +16,7 @@ OUT=${2:?usage: build-whisper.sh <whisper.cpp source dir> <out dir>}
 [ "$(uname -m)" = arm64 ] || { echo "this script is for Apple Silicon; use CMake elsewhere" >&2; exit 2; }
 
 OBJ="$OUT/obj"
-mkdir -p "$OBJ" "$OUT/bin" "$OUT/gen"
+mkdir -p "$OBJ" "$OUT/bin" "$OUT/gen" "$OUT/models"
 G="$SRC/ggml"
 printf '#pragma once\n#define GGML_VERSION "0.26.0"\n#define GGML_COMMIT "d1be6fd"\n' > "$OUT/gen/ggml-version.h"
 
