@@ -1,0 +1,12 @@
+{
+  "about": "The demo seller's own shipping list. Prices and times are exactly as she wrote them; anything not here is answered by her, not guessed. Places she does not ship to are listed so the answer is an honest no.",
+  "shipping": [
+    { "name": "Germany", "aliases": ["germany", "deutschland", "германи", "німеччин"], "price": "12 EUR", "days": "3-5 days", "uk": "Німеччину", "ru": "Германию" },
+    { "name": "Poland", "aliases": ["poland", "польщ", "польш"], "price": "9 EUR", "days": "2-4 days", "uk": "Польщу", "ru": "Польшу" },
+    { "name": "Ukraine", "aliases": ["ukraine", "україн", "украин"], "price": "6 EUR", "days": "2-3 days", "uk": "Україну", "ru": "Украину" },
+    { "name": "Austria", "aliases": ["austria", "австрі", "австри"], "price": "14 EUR", "uk": "Австрію", "ru": "Австрию" }
+  ],
+  "noShipping": [
+    { "name": "the US", "aliases": ["usa", "the us", "the states", "america", "сша", "америк"], "uk": "США", "ru": "США" }
+  ]
+}

@@ -1,6 +1,6 @@
 [
-  { "name": "blue mug", "aliases": ["blue mug", "blue mugs", "синя чашка", "синю чашку", "синяя кружка", "синюю кружку"] },
-  { "name": "green vase", "aliases": ["green vase", "зеленая ваза", "зеленую вазу", "зелена ваза", "зелену вазу"] },
-  { "name": "speckled bowl", "aliases": ["speckled bowl", "крапчаста миска", "крапчасту миску"] },
-  { "name": "espresso cup", "aliases": ["espresso cup", "espresso cups"] }
+  { "name": "blue mug", "aliases": ["blue mug", "blue mugs", "синя чашка", "синю чашку", "синьої чашки", "сині чашки", "синяя кружка", "синюю кружку", "синей кружки", "синие кружки"], "stock": 2, "price": "28 EUR", "uk": "синя чашка", "ru": "синяя кружка" },
+  { "name": "green vase", "aliases": ["green vase", "green vases", "зеленая ваза", "зеленую вазу", "зеленой вазы", "зелена ваза", "зелену вазу", "зеленої вази"], "stock": 1, "price": "45 EUR", "uk": "зелена ваза", "ru": "зелёная ваза" },
+  { "name": "speckled bowl", "aliases": ["speckled bowl", "speckled bowls", "крапчаста миска", "крапчасту миску", "крапчастої миски", "пятнистая миска", "пятнистую миску"], "stock": 0, "price": "32 EUR", "uk": "крапчаста миска", "ru": "пятнистая миска" },
+  { "name": "espresso cup", "aliases": ["espresso cup", "espresso cups", "чашка для еспресо", "чашку для еспресо", "чашка для эспрессо", "чашку для эспрессо"], "uk": "чашка для еспресо", "ru": "чашка для эспрессо" }
 ]

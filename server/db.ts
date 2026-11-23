@@ -107,6 +107,15 @@ CREATE TABLE IF NOT EXISTS fanout_actions (
   response TEXT NOT NULL,
   created_at INTEGER NOT NULL
 );
+-- What the seller said is in stock. count NULL = in stock, count not given.
+-- Seeded from the catalogue; "sold out" / "back, 4 left" updates change it once sent.
+CREATE TABLE IF NOT EXISTS stock (
+  item TEXT PRIMARY KEY,
+  available INTEGER NOT NULL,
+  count INTEGER,
+  source TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
 -- Customers who replied STOP: no automated updates, on any channel.
 CREATE TABLE IF NOT EXISTS optouts (
   chat_id INTEGER PRIMARY KEY,
@@ -114,10 +123,21 @@ CREATE TABLE IF NOT EXISTS optouts (
 );
 `
 
+// Columns added after the first release; added in place to an existing file.
+const CARD_COLUMNS: Array<[string, string]> = [
+  ['topic', 'TEXT'],
+  ['fact_line', 'TEXT'],
+  ['missing', 'TEXT'],
+  ['told_text', 'TEXT'],
+  ['told_at', 'INTEGER'],
+]
+
 export function openDb(path: string): Db {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true })
   const db = new DatabaseSync(path)
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;')
   db.exec(SCHEMA)
+  const have = new Set((db.prepare(`PRAGMA table_info(cards)`).all() as Array<{ name: string }>).map((c) => c.name))
+  for (const [name, type] of CARD_COLUMNS) if (!have.has(name)) db.exec(`ALTER TABLE cards ADD COLUMN ${name} ${type}`)
   return db
 }

@@ -4,7 +4,8 @@ import type { Db } from './db.ts'
 import type { BotApi } from './telegram/botApi.ts'
 import { FakeBotApi } from './telegram/botApi.ts'
 import type { TgUpdate } from './telegram/types.ts'
-import { handleUpdate, type IngestOptions } from './ingest.ts'
+import { handleUpdate, retriageOpenCards, type IngestOptions } from './ingest.ts'
+import { seedStock } from './answers.ts'
 import { actOnCard, listInbox, shopConnected } from './cards.ts'
 import { listOrders, type CatalogueItem } from './orders.ts'
 import { FanoutService } from './fanout.ts'
@@ -84,8 +85,11 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
 export function createAppServer(opts: ServerOptions): AppServer {
   const log = opts.log ?? (() => {})
   const catalogue = opts.catalogue ?? []
+  seedStock(opts.db, catalogue)
+  const answer = opts.ingest?.answer
+  const onSent = answer ? () => void retriageOpenCards(opts.db, answer) : undefined
   const fanouts =
-    opts.fanouts ?? new FanoutService({ db: opts.db, bot: opts.bot, catalogue, cancelWindowMs: opts.cancelWindowMs, log })
+    opts.fanouts ?? new FanoutService({ db: opts.db, bot: opts.bot, catalogue, cancelWindowMs: opts.cancelWindowMs, log, onSent })
   fanouts.resume()
   const voice = new VoiceSessions()
 

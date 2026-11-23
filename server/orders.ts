@@ -9,6 +9,13 @@ import type { Channel } from '../shared/types.ts'
 export interface CatalogueItem {
   name: string
   aliases: string[]
+  /** How many are in stock, as the seller wrote it; null = in stock, count not given. */
+  stock?: number | null
+  /** As the seller wrote it ("28 EUR"); never computed. */
+  price?: string
+  /** The item's name in Ukrainian / Russian replies. */
+  uk?: string
+  ru?: string
 }
 
 export function loadCatalogue(path: string): CatalogueItem[] {

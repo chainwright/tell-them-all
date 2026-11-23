@@ -1,7 +1,7 @@
 import type { Db } from './db.ts'
 import type { BotApi } from './telegram/botApi.ts'
 import { reachFor } from './reach.ts'
-import type { ActionRequest, ActionResponse, Card, CardKind, CardStatus } from '../shared/types.ts'
+import type { ActionRequest, ActionResponse, Card, CardKind, CardStatus, Topic } from '../shared/types.ts'
 
 interface CardRow {
   id: number
@@ -14,6 +14,12 @@ interface CardRow {
   status: CardStatus
   created_at: number
   first_name: string
+  topic: Topic | null
+  fact_line: string | null
+  missing: string | null
+  told_text: string | null
+  told_at: number | null
+  asked_at: number | null
 }
 
 function toCard(db: Db, row: CardRow, nowS: number): Card {
@@ -29,13 +35,20 @@ function toCard(db: Db, row: CardRow, nowS: number): Card {
     channelNote: reach.note,
     item: row.item ?? undefined,
     paid: row.kind === 'add_order' ? row.paid === 1 : undefined,
+    ...(row.topic ? { topic: row.topic } : {}),
+    ...(row.fact_line ? { factLine: row.fact_line } : {}),
+    ...(row.missing ? { missing: row.missing } : {}),
+    ...(row.told_text ? { toldText: row.told_text } : {}),
+    ...(row.told_at ? { toldAt: row.told_at } : {}),
+    ...(row.asked_at ? { askedAt: row.asked_at } : {}),
     status: row.status,
     createdAt: row.created_at,
   }
 }
 
-const CARD_SELECT = `SELECT k.id, k.kind, k.chat_id, k.quote, k.draft, k.item, k.paid, k.status, k.created_at, c.first_name
-                       FROM cards k JOIN chats c ON c.chat_id = k.chat_id`
+const CARD_SELECT = `SELECT k.id, k.kind, k.chat_id, k.quote, k.draft, k.item, k.paid, k.status, k.created_at, c.first_name,
+                            k.topic, k.fact_line, k.missing, k.told_text, k.told_at, m.date AS asked_at
+                       FROM cards k JOIN chats c ON c.chat_id = k.chat_id LEFT JOIN messages m ON m.id = k.message_id`
 
 /** Waiting cards: pending oldest first, then the ones put off with Later. */
 export function listInbox(db: Db, nowS = Math.floor(Date.now() / 1000)): Card[] {
@@ -112,6 +125,7 @@ async function apply(db: Db, bot: BotApi, card: Card, req: ActionRequest, nowS: 
   }
 
   if (req.action === 'send') {
+    if (!(req.text ?? card.draft).trim()) return { ok: false, message: `Nothing to send yet: answer ${card.customer} by voice`, card }
     const sent = await send(db, bot, card, req.text ?? card.draft, nowS)
     return { ok: sent.ok, message: sent.message, card: getCard(db, card.id, nowS) }
   }

@@ -3,6 +3,7 @@ import { openDb } from './db.ts'
 import { createAppServer } from './http.ts'
 import { FakeBotApi, HttpBotApi, type BotApi } from './telegram/botApi.ts'
 import { loadCatalogue, makeOrderDetector } from './orders.ts'
+import { loadShop, makeAnswerer } from './answers.ts'
 import { WhisperCppTranscriber, type Transcriber } from './voice/transcriber.ts'
 
 // Configuration comes only from the environment. Nothing here is ever printed.
@@ -26,6 +27,9 @@ const bot: BotApi = fake ? new FakeBotApi() : new HttpBotApi(token)
 const cataloguePath = env.CATALOGUE_PATH ?? (fake ? 'fixtures/catalogue.demo.json' : 'data/catalogue.json')
 const catalogue = existsSync(cataloguePath) ? loadCatalogue(cataloguePath) : []
 if (!catalogue.length) console.warn(`[server] no catalogue at ${cataloguePath}: order detection is off`)
+// Her shipping list. Questions it does not cover become cards she answers herself.
+const shopPath = env.SHOP_PATH ?? (fake ? 'fixtures/shop.demo.json' : 'data/shop.json')
+const shop = existsSync(shopPath) ? loadShop(shopPath, catalogue) : { catalogue, shipping: [], noShipping: [] }
 // Speech-to-text: whisper.cpp on this machine (see README "Voice"). Audio never leaves it.
 const whisperBin = env.WHISPER_CLI ?? 'vendor/whisper/bin/whisper-cli'
 const whisperModel = env.WHISPER_MODEL ?? 'vendor/whisper/models/ggml-small-q5_1.bin'
@@ -41,7 +45,7 @@ const server = createAppServer({
   webhookSecret: env.WEBHOOK_SECRET,
   appKey: env.APP_KEY,
   allowedOrigins: (env.ALLOWED_ORIGINS ?? 'http://127.0.0.1:5173,http://localhost:5173').split(',').map((s) => s.trim()),
-  ingest: { detectOrder: makeOrderDetector(catalogue), botUsername: env.BOT_USERNAME ?? 'your_shop_bot' },
+  ingest: { detectOrder: makeOrderDetector(catalogue), botUsername: env.BOT_USERNAME ?? 'your_shop_bot', answer: makeAnswerer(shop) },
   devRoutes: fake,
   catalogue,
   transcriber,

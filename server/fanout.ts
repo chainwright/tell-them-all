@@ -7,6 +7,8 @@ import { TelegramApiError } from './telegram/botApi.ts'
 import { reachFor, splitLine } from './reach.ts'
 import { normalize, type CatalogueItem } from './orders.ts'
 import type { Customer, Fact } from './facts.ts'
+import { langOf, type Lang } from './lang.ts'
+import { applyStockFact } from './answers.ts'
 import type {
   Channel,
   Fanout,
@@ -25,15 +27,6 @@ const MAX_429_RETRIES = 5
 // "has mine shipped?", "where is my order", "коли відправите?"
 const ASKED_ABOUT_ORDER =
   / (has|did|is) (mine|my order|my parcel|it|my \w+) (shipped|ship|gone out|sent|on its way)| where('s| is) my (order|parcel|package|\w+)| when (will|does|do|is) (mine|my order|it|my \w+) | any news | (коли|когда) (відправите|відправлення|отправите|будет|буде)| (де|где) (моє|мій|мой|моя) /
-
-type Lang = 'en' | 'uk' | 'ru'
-// Ukrainian letters, or common Ukrainian words written without them ("Беру зелену вазу, оплатив").
-const UK_WORDS = / (дякую|вже|будь ласка|привіт|добрий|оплатив|сплатив|переказав|переказала|замовлення|коли) /
-function langOf(text: string): Lang {
-  if (/[іїєґІЇЄҐ]/.test(text) || UK_WORDS.test(normalize(text))) return 'uk'
-  if (/[а-яё]/i.test(text)) return 'ru'
-  return 'en'
-}
 
 const WHEN: Record<Lang, Record<string, string>> = {
   en: {},
@@ -115,6 +108,8 @@ export interface FanoutDeps {
   sleep?: (ms: number) => Promise<void>
   cancelWindowMs?: number
   log?: (line: string) => void
+  /** Called after an update went out (facts changed: open questions are answered again). */
+  onSent?: () => void
 }
 
 interface FanoutRow {
@@ -151,6 +146,7 @@ export class FanoutService {
   private readonly sleep: (ms: number) => Promise<void>
   private readonly windowMs: number
   private readonly log: (line: string) => void
+  private readonly onSent: () => void
   private readonly timers = new Map<number, ReturnType<typeof setTimeout>>()
   private readonly running = new Map<number, Promise<void>>()
   private stopped = false
@@ -163,6 +159,7 @@ export class FanoutService {
     this.sleep = d.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)))
     this.windowMs = d.cancelWindowMs ?? CANCEL_WINDOW_MS
     this.log = d.log ?? (() => {})
+    this.onSent = d.onSent ?? (() => {})
   }
 
   /** People the seller can name: everyone with an open order or a recent message. */
@@ -519,7 +516,10 @@ export class FanoutService {
         }
       }
     }
-    const fanout = this.db.prepare(`SELECT kind FROM fanouts WHERE id = ?`).get(id) as { kind: FactKind }
+    const fanout = this.db.prepare(`SELECT kind, fact FROM fanouts WHERE id = ?`).get(id) as { kind: FactKind; fact: string }
+    const fact = JSON.parse(fanout.fact) as Fact
+    // "Blue mugs sold out" / "back, 4 left": the stock sheet follows what she told people.
+    applyStockFact(this.db, fanout.kind, fact.item, fact.count, Math.floor(this.now() / 1000))
     if (fanout.kind === 'shipped') {
       // The fact is true for everyone she didn't remove, messaged or not.
       this.db
@@ -531,6 +531,7 @@ export class FanoutService {
     }
     this.db.prepare(`UPDATE fanouts SET status = 'sent', finished_at = ?, updated_at = ? WHERE id = ?`).run(this.now(), this.now(), id)
     this.log(`fanout ${id} done: ${sent} sent`)
+    this.onSent()
   }
 }
 

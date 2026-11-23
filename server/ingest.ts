@@ -1,5 +1,6 @@
 import type { Db } from './db.ts'
 import type { TgMessage, TgUpdate } from './telegram/types.ts'
+import type { Answerer, Triage } from './answers.ts'
 
 export interface OrderSignal {
   item: string
@@ -13,12 +14,19 @@ export interface IngestOptions {
   detectOrder?: OrderDetector
   /** Shop bot username for the "get updates" deep link, without "@". */
   botUsername?: string
+  /** Answers daily questions from the seller's own list. Without it, every message gets a plain reply card. */
+  answer?: Answerer
 }
 
 export interface IngestResult {
   kind: 'connection' | 'incoming' | 'outgoing' | 'edited' | 'bot_start' | 'stop' | 'ignored'
   cardId?: number
+  /** What the message was taken for: 'order', 'ack', 'stop', or `${cardKind}:${topic}` ("answer:stock"). */
+  intent?: string
 }
+
+/** Card kinds that answer a customer's message; a chat has at most one of them open. */
+export const QUESTION_KINDS = `('reply','answer','ask_again','exception')`
 
 const STOP_RE = /^\s*(stop|стоп|unsubscribe)\s*[.!]?\s*$/i
 
@@ -103,7 +111,9 @@ function ingestBusinessMessage(db: Db, m: TgMessage, opts: IngestOptions): Inges
 
   if (fromOwner) {
     db.prepare(`UPDATE chats SET last_out_at = ? WHERE chat_id = ?`).run(m.date, chatId)
-    db.prepare(`UPDATE cards SET status = 'done', updated_at = ? WHERE chat_id = ? AND kind = 'reply' AND status IN ('pending','later')`).run(now, chatId)
+    db.prepare(
+      `UPDATE cards SET status = 'done', updated_at = ? WHERE chat_id = ? AND (kind IN ${QUESTION_KINDS} OR kind = 'remind') AND status IN ('pending','later','failed')`,
+    ).run(now, chatId)
     return { kind: 'outgoing' }
   }
 
@@ -111,7 +121,7 @@ function ingestBusinessMessage(db: Db, m: TgMessage, opts: IngestOptions): Inges
 
   if (isStop(text)) {
     db.prepare(`INSERT OR IGNORE INTO optouts (chat_id, at) VALUES (?, ?)`).run(chatId, now)
-    return { kind: 'stop' }
+    return { kind: 'stop', intent: 'stop' }
   }
   if (!text) return { kind: 'incoming' }
 
@@ -126,7 +136,14 @@ function ingestBusinessMessage(db: Db, m: TgMessage, opts: IngestOptions): Inges
   const signal = opts.detectOrder?.(text, recent) ?? null
   if (signal) {
     const cardId = upsertOrderCard(db, chatId, messageRowId, firstName, text, signal, opts.botUsername ?? 'your_shop_bot', now)
-    return { kind: 'incoming', cardId: cardId || undefined }
+    return { kind: 'incoming', cardId: cardId || undefined, intent: 'order' }
+  }
+
+  if (opts.answer) {
+    const tri = opts.answer(db, chatId, firstName, text, recent, now)
+    if (tri.kind === 'ack') return { kind: 'incoming', intent: 'ack' } // "thanks!": nothing to answer
+    const cardId = upsertQuestionCard(db, chatId, messageRowId, text, tri, now)
+    return { kind: 'incoming', cardId, intent: `${tri.kind}:${tri.topic}` }
   }
 
   // One open reply card per chat: a newer message replaces the quote of the open one.
@@ -148,6 +165,62 @@ function ingestBusinessMessage(db: Db, m: TgMessage, opts: IngestOptions): Inges
     .prepare(`INSERT INTO cards (kind, chat_id, message_id, quote, draft, created_at, updated_at) VALUES ('reply', ?, ?, ?, ?, ?, ?)`)
     .run(chatId, messageRowId, text, draft, now, now)
   return { kind: 'incoming', cardId: Number(r.lastInsertRowid) }
+}
+
+function upsertQuestionCard(db: Db, chatId: number, messageRowId: number, text: string, tri: Triage, now: number): number {
+  const open = db
+    .prepare(`SELECT id FROM cards WHERE chat_id = ? AND kind IN ${QUESTION_KINDS} AND status IN ('pending','later','failed') ORDER BY id DESC LIMIT 1`)
+    .get(chatId) as { id: number } | undefined
+  const vals = [tri.kind, text, messageRowId, tri.draft, tri.topic, tri.factLine ?? null, tri.missing ?? null, tri.toldText ?? null, tri.toldAt ?? null]
+  if (open) {
+    db.prepare(
+      `UPDATE cards SET kind = ?, quote = ?, message_id = ?, draft = ?, topic = ?, fact_line = ?, missing = ?, told_text = ?, told_at = ?,
+         status = 'pending', updated_at = ? WHERE id = ?`,
+    ).run(...vals, now, open.id)
+    return open.id
+  }
+  const r = db
+    .prepare(
+      `INSERT INTO cards (kind, chat_id, quote, message_id, draft, topic, fact_line, missing, told_text, told_at, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .run(tri.kind, chatId, text, messageRowId, tri.draft, tri.topic, tri.factLine ?? null, tri.missing ?? null, tri.toldText ?? null, tri.toldAt ?? null, now, now)
+  return Number(r.lastInsertRowid)
+}
+
+/**
+ * Facts changed (an update went out, stock changed): answer the open questions again, so a
+ * card never shows "2 left" after "sold out", and a "when will mine ship?" that the update
+ * already answered says so.
+ */
+export function retriageOpenCards(db: Db, answer: Answerer, nowS = Math.floor(Date.now() / 1000)): number {
+  const rows = db
+    .prepare(
+      `SELECT k.id, k.chat_id, k.quote, k.message_id, k.status, c.first_name FROM cards k JOIN chats c ON c.chat_id = k.chat_id
+        WHERE k.kind IN ${QUESTION_KINDS} AND k.status IN ('pending','later') AND k.message_id > 0`,
+    )
+    .all() as Array<{ id: number; chat_id: number; quote: string; message_id: number; status: string; first_name: string }>
+  let changed = 0
+  for (const r of rows) {
+    const recent = (
+      db
+        .prepare(`SELECT text FROM messages WHERE chat_id = ? AND direction = 'in' AND id < ? ORDER BY id DESC LIMIT 5`)
+        .all(r.chat_id, r.message_id) as Array<{ text: string }>
+    )
+      .map((x) => x.text)
+      .reverse()
+    const tri = answer(db, r.chat_id, r.first_name, r.quote, recent, nowS)
+    if (tri.kind === 'ack') continue
+    const res = db
+      .prepare(
+        `UPDATE cards SET kind = ?, draft = ?, topic = ?, fact_line = ?, missing = ?, told_text = ?, told_at = ?
+          WHERE id = ? AND (kind IS NOT ? OR draft IS NOT ? OR fact_line IS NOT ? OR missing IS NOT ? OR told_at IS NOT ?)`,
+      )
+      .run(tri.kind, tri.draft, tri.topic, tri.factLine ?? null, tri.missing ?? null, tri.toldText ?? null, tri.toldAt ?? null,
+        r.id, tri.kind, tri.draft, tri.factLine ?? null, tri.missing ?? null, tri.toldAt ?? null)
+    changed += Number(res.changes)
+  }
+  return changed
 }
 
 function upsertOrderCard(
@@ -185,8 +258,8 @@ function upsertOrderCard(
     if (signal.paid && !order.paid) db.prepare(`UPDATE orders SET paid = 1, updated_at = ? WHERE id = ?`).run(now, order.id)
     return 0
   }
-  // A reply card for the same chat is superseded by the order card.
-  db.prepare(`UPDATE cards SET status = 'done', updated_at = ? WHERE chat_id = ? AND kind = 'reply' AND status IN ('pending','later')`).run(now, chatId)
+  // A question card for the same chat ("is the blue mug available?") is superseded by the order card.
+  db.prepare(`UPDATE cards SET status = 'done', updated_at = ? WHERE chat_id = ? AND kind IN ${QUESTION_KINDS} AND status IN ('pending','later')`).run(now, chatId)
   const r = db
     .prepare(
       `INSERT INTO cards (kind, chat_id, message_id, quote, draft, item, paid, created_at, updated_at) VALUES ('add_order', ?, ?, ?, ?, ?, ?, ?, ?)`,

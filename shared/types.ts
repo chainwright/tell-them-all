@@ -4,7 +4,15 @@
 /** How a message can reach one customer. */
 export type Channel = 'chat' | 'bot' | 'phone'
 
-export type CardKind = 'reply' | 'add_order' | 'remind'
+/**
+ * reply: a plain holding reply · add_order: an order seen in the chat · remind: tell from the phone
+ * answer: a question answered from the seller's own list · ask_again: asked again after an update
+ * exception: not in the list (or a fact is missing): the seller answers by voice
+ */
+export type CardKind = 'reply' | 'add_order' | 'remind' | 'answer' | 'ask_again' | 'exception'
+
+/** What a customer's question is about. */
+export type Topic = 'stock' | 'shipping' | 'status' | 'price' | 'other'
 
 export type CardStatus = 'pending' | 'later' | 'done' | 'failed'
 
@@ -24,6 +32,16 @@ export interface Card {
   item?: string
   /** For add_order cards: the customer said they paid. */
   paid?: boolean
+  topic?: Topic
+  /** The row of the seller's own list the draft is built from ("Your list: blue mug - 2 left"). */
+  factLine?: string
+  /** What is missing from the list, so the seller answers herself ("No stock count for green vase"). */
+  missing?: string
+  /** ask_again: the last update this customer got, and when (unix seconds). */
+  toldText?: string
+  toldAt?: number
+  /** When the customer wrote the quoted message (unix seconds). */
+  askedAt?: number
   status: CardStatus
   createdAt: number
 }
