@@ -62,6 +62,40 @@ Not sent: Lena - quiet 24 h+, not on shop bot
 - **Send**: `Sending to 8 in 5s - double tap = cancel`. Cancel is a different gesture from Send. After 5 s the **server** sends, one by one. On a 429 it waits `retry_after` and tries the same person again. Any other error marks that one person "Not sent" and the rest still go out. The glasses can close or reload at any point after the tap: the server finishes, and it resumes an accepted send after its own restart. A message that was mid-call when the server died is marked "unknown, check the chat" and is not sent twice.
 - **After**: `8 messaged - orders updated · Not sent: Lena` and `Remind me: Lena`, which puts a card in the list with her exact text, to send from the phone. "Shipped" marks every order she didn't remove as shipped, Lena's included.
 
+### Every day: the questions that come in between ship days
+
+Most of a seller's day is not ship day. It is "is it available?", "how much to Germany?", "when will mine ship?" and "any news?". Every incoming message becomes at most one card, and every draft is built only from facts the seller gave: her catalogue (stock, price), her shipping list (`fixtures/shop.demo.json` in the demo), her order list, and the updates she sent. `server/answers.ts` uses fixed rules, no LLM.
+
+```
+Jonas: "Hi! Is the blue mug still available?"
+Your list: blue mug - 2 left
+Reply via your chat: "Hi Jonas, yes, the blue mug is in stock - 2 left. Shall I keep one for you?"
+> Send to Jonas   Edit   Later
+```
+
+- **Answered from her list**: stock ("2 left", "sold out"), price, stock and price in one reply, shipping rates and times, an honest no for places she listed as "no shipping", and "has mine shipped?" from the order list (with the tracking number if the order has one). The card shows the row of her list it used.
+- **Missing fact = her answer, never a guess.** No stock count, no price, a place that is not in her shipping list, no ship date for an open order, a question from someone with no order. The card says what is missing (`Norway is not in your shipping list - answer by voice`) and drafts nothing. She holds the touchpad and says the reply, sees the exact text, then `Send / Say it again / Later`.
+- **Asks again**: a customer who got an update and writes again ("any news?") gets `Anna asks again` / `You told Anna 14:02: "Hi Anna, your blue mug shipped today!"` / `Resend to Anna`. If the order shipped after she was told something else, the card offers the newer answer (`Send update to Tom`). If the question came before the update went out, the card says the update answered it, and `Done` is the first choice.
+- **Off-list**: anything else ("can you make a custom mug?", "my mug arrived broken") is an exception card: `Answer by voice / Later / Done, no reply`. A problem report never gets an automatic answer.
+- "Thanks!", "ok", "Дякую", a thumbs up: no card. STOP: no card, and no more updates.
+- Facts change: a sent "blue mugs sold out" updates the stock sheet, and open cards are answered again, so no card still says "2 left".
+- Language: English, Ukrainian or Russian, taken from the customer's own messages.
+
+### Matching, measured
+
+`npm run measure` feeds hand-labelled customer messages through the same webhook path as Telegram and compares what the server made of each one with the label (`docs/probes/day4-matching.json`). "Matched" means the server drafted something on its own (an answer from the list, a resend, an order card). Precision: of those drafts, how many were the right kind of reply. Recall: of the messages that should get a draft, how many got the right one.
+
+| Set | Exact outcome | Matching precision | Matching recall | Needed her, got an automatic draft | Needed her, got no card | Invented numbers |
+|---|---|---|---|---|---|---|
+| 60 messages, first run before any tuning | 53/60 | 32/35 = 0.91 | 32/33 = 0.97 | 3 | 0 | 0 |
+| Same 60 after the fixes (tuned on this set) | 56/60 | 33/33 = 1.00 | 33/33 = 1.00 | 0 | 0 | 0 |
+| 20 held out, written after the fixes, measured once | 17/20 | 10/10 = 1.00 | 10/12 = 0.83 | 0 | 0 | 0 |
+
+- The 60 messages (`fixtures/day4_messages.json`) are one shop week in English, Ukrainian and Russian: stock, price, shipping, order status, ask-again, orders, thanks, STOP, and off-list questions. I labelled them by the product rule before running the matcher. Several are hard on purpose.
+- The first run had three wrong automatic drafts: "Do you have anything in yellow?" was answered with the stock of the green vase from the customer's earlier message; "The tracking link doesn't work" got a resend of "shipped"; "I'll take a look later" became an order card. The fixes are general rules, not phrase patches: an item from an earlier message is used only when the new message points back at it ("is **it** still available?"), problem reports always go to the seller, and "I'll take…" without an item is not an order.
+- The second row is optimistic because the rules were tuned on that set. The held-out row is the honest one. Its misses all make an exception card instead of a draft (the seller answers herself), and none is a wrong automatic draft: "Чи є ще зелені вази?" (a plural form that is not in the catalogue's word list), "Скільки ще чекати?" (how much longer, with no "ship" word), "Спасибо, жду" (an extra card for a thank-you).
+- `npm test` keeps the safety lines at zero on both sets (no wrong automatic draft, nothing dropped, no number in a draft that is not in her facts) and fails if precision or recall falls below 0.95 on the 60.
+
 ### Voice
 
 - The G2 microphone gives PCM, 16 kHz, signed 16-bit little-endian, mono, about 100 ms per event. The app numbers the buffers and posts them to `POST /api/voice/:session/pcm?seq=N` in ~300 ms pieces. The server orders them by `seq` and ignores repeats. A phrase is capped at 20 s.
@@ -93,6 +127,7 @@ npm test                    # unit + HTTP tests, fake Telegram
 npm run sim-check           # boots the simulator headless and checks the app end to end
 npm run sim-orders          # day 2: fixture week -> add-order card -> one tap -> order + confirmation
 npm run sim-batch           # day 3: voice "batch shipped" -> 9 customers -> preview -> Send / cancel (needs whisper.cpp, or --fake-stt)
+npm run measure             # day 4: hand-labelled messages -> matching precision / recall (docs/probes/day4-matching.json)
 npm run probes              # platform probes, results in docs/probes/PROBES.md
 npm run demo                # everything local with the simulator window, fake Telegram, no credentials
 ```
@@ -123,7 +158,8 @@ curl -X POST http://127.0.0.1:8787/dev/fact -d '{"text":"batch shipped"}'   # sa
 | `BOT_USERNAME` | Shop bot username, for the "get updates" link |
 | `ALLOWED_ORIGINS` | CORS origins of the glasses app, comma separated |
 | `DB_PATH` | SQLite file (default `data/tell-them-all.sqlite`) |
-| `CATALOGUE_PATH` | The seller's items and their aliases (default `data/catalogue.json`; without it, order detection is off) |
+| `CATALOGUE_PATH` | The seller's items, the words customers use for them, and optionally stock, price and the Ukrainian / Russian name (default `data/catalogue.json`; without it, order detection is off) |
+| `SHOP_PATH` | Her shipping list: places, rates and times as she wrote them, and places she does not ship to (default `data/shop.json`; without it, every shipping question goes to her) |
 | `WHISPER_CLI` / `WHISPER_MODEL` | whisper.cpp binary and model (default `vendor/whisper/...`; without them, voice is off) |
 | `STT_LANGUAGE` | Language for speech-to-text: `en` (default), `uk`, `ru`, or `auto` |
 | `WHISPER_THREADS` | CPU threads for whisper (default 4) |
@@ -167,6 +203,7 @@ No code. Before the build window we had only plans and research: the idea write-
 - Facts are fixed rules in English, with some Ukrainian and Russian. Anything else is refused, not guessed. Speech-to-text runs with `STT_LANGUAGE=en` by default, and the language has to be set per shop.
 - Speech-to-text is CPU-only in our build (no Metal), about 1.2 s per short phrase on an M4.
 - Order detection uses rules: it reads one item per message, no quantities, and only the catalogue's aliases. Every match is a proposal that the seller confirms.
+- Daily questions use rules too. A word form that is not in the catalogue's list ("зелені вази") or a question without the usual words ("how much longer?") becomes a card for the seller, not a draft. Matching was measured on our own hand-labelled messages, not on a real shop's chats.
 - Emoji are removed from the glasses text because the firmware font has none. The messages that go out are unchanged.
 - No real seller has used it yet.
 

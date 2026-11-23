@@ -44,7 +44,7 @@ export interface DayMessage {
 export interface DayFixture {
   about?: string
   customers: DayCustomer[]
-  orders: Array<{ chatId: number; item: string; paid: boolean; tracking?: string }>
+  orders: Array<{ chatId: number; item: string; paid: boolean; tracking?: string; status?: 'open' | 'shipped' }>
   /** Updates the seller said and sent before these messages ("batch shipped"), sent in full. */
   updates?: string[]
   messages: DayMessage[]
@@ -124,8 +124,8 @@ export async function buildShop(fx: DayFixture, facts: ShopFacts, opts: { db?: D
     handleUpdate(db, customerMessage(c.chatId, c.name, c.before ?? 'Hi!', nowS - (c.beforeAgo ?? 7200)), ingest)
     if (c.bot) handleUpdate(db, botStart(c.chatId, c.name, nowS - (c.beforeAgo ?? 7200) + 60), ingest)
   }
-  const ins = db.prepare(`INSERT INTO orders (chat_id, item, paid, tracking, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`)
-  for (const o of fx.orders) ins.run(o.chatId, o.item, o.paid ? 1 : 0, o.tracking ?? null, nowS - 3 * 86400, nowS - 3 * 86400)
+  const ins = db.prepare(`INSERT INTO orders (chat_id, item, paid, status, tracking, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+  for (const o of fx.orders) ins.run(o.chatId, o.item, o.paid ? 1 : 0, o.status ?? 'open', o.tracking ?? null, nowS - 3 * 86400, nowS - 3 * 86400)
   db.prepare(`UPDATE cards SET status = 'done'`).run()
 
   // Updates went out this morning, 5 h before "now"; the day's messages come after them.

@@ -1,0 +1,225 @@
+{
+ "about": "20 held-out messages, written and labelled after the rules were tuned on day4_messages.json, measured once with no tuning after. Same shop, customers, orders and sent updates as day4_messages.json.",
+ "customers": [
+  {
+   "chatId": 9001,
+   "name": "Anna",
+   "bot": true
+  },
+  {
+   "chatId": 9002,
+   "name": "Jonas"
+  },
+  {
+   "chatId": 9003,
+   "name": "Priya"
+  },
+  {
+   "chatId": 9004,
+   "name": "Tom",
+   "bot": true
+  },
+  {
+   "chatId": 9005,
+   "name": "Sara"
+  },
+  {
+   "chatId": 9006,
+   "name": "Ben"
+  },
+  {
+   "chatId": 9007,
+   "name": "Олена",
+   "before": "Добрий день!"
+  },
+  {
+   "chatId": 9008,
+   "name": "Ігор",
+   "before": "Привіт!"
+  },
+  {
+   "chatId": 9009,
+   "name": "Марія",
+   "bot": true,
+   "before": "Добрий день!"
+  },
+  {
+   "chatId": 9010,
+   "name": "Дмитрий",
+   "before": "Здравствуйте"
+  },
+  {
+   "chatId": 9011,
+   "name": "Наталья",
+   "before": "Здравствуйте"
+  },
+  {
+   "chatId": 9012,
+   "name": "Lena"
+  },
+  {
+   "chatId": 9013,
+   "name": "Mark",
+   "bot": true
+  },
+  {
+   "chatId": 9014,
+   "name": "Оксана",
+   "before": "Добрий вечір!"
+  },
+  {
+   "chatId": 9015,
+   "name": "Kate"
+  }
+ ],
+ "orders": [
+  {
+   "chatId": 9001,
+   "item": "blue mug",
+   "paid": true
+  },
+  {
+   "chatId": 9002,
+   "item": "speckled bowl",
+   "paid": true
+  },
+  {
+   "chatId": 9004,
+   "item": "green vase",
+   "paid": true
+  },
+  {
+   "chatId": 9005,
+   "item": "espresso cup",
+   "paid": false
+  },
+  {
+   "chatId": 9007,
+   "item": "blue mug",
+   "paid": true
+  },
+  {
+   "chatId": 9009,
+   "item": "green vase",
+   "paid": true
+  },
+  {
+   "chatId": 9011,
+   "item": "speckled bowl",
+   "paid": true
+  },
+  {
+   "chatId": 9013,
+   "item": "blue mug",
+   "paid": true,
+   "tracking": "RR987654321UA",
+   "status": "shipped"
+  }
+ ],
+ "updates": [
+  "Anna and Jonas shipped",
+  "the kiln broke, orders ship Monday"
+ ],
+ "messages": [
+  {
+   "chat": 9003,
+   "text": "Hello, do you have the blue mug in stock right now?",
+   "expect": "answer:stock"
+  },
+  {
+   "chat": 9012,
+   "text": "Чи є ще зелені вази?",
+   "expect": "answer:stock"
+  },
+  {
+   "chat": 9015,
+   "text": "How much does the speckled bowl cost?",
+   "expect": "answer:price"
+  },
+  {
+   "chat": 9006,
+   "text": "Can you deliver to Ukraine?",
+   "expect": "answer:shipping"
+  },
+  {
+   "chat": 9010,
+   "text": "А в Норвегию отправляете?",
+   "expect": "exception:shipping"
+  },
+  {
+   "chat": 9001,
+   "text": "Has it been sent yet?",
+   "expect": "ask_again:status"
+  },
+  {
+   "chat": 9007,
+   "text": "Вже відправили?",
+   "expect": "ask_again:status"
+  },
+  {
+   "chat": 9002,
+   "text": "Hi, could you give me the tracking number?",
+   "expect": "ask_again:status"
+  },
+  {
+   "chat": 9014,
+   "text": "Беру крапчасту миску",
+   "expect": "order"
+  },
+  {
+   "chat": 9008,
+   "text": "Оплатив",
+   "expect": "exception:other"
+  },
+  {
+   "chat": 9015,
+   "text": "Great, thanks a lot!",
+   "expect": "ack"
+  },
+  {
+   "chat": 9011,
+   "text": "Спасибо, жду",
+   "expect": "ack"
+  },
+  {
+   "chat": 9006,
+   "text": "Do you take PayPal?",
+   "expect": "exception:other"
+  },
+  {
+   "chat": 9003,
+   "text": "Is the espresso cup available?",
+   "expect": "exception:stock"
+  },
+  {
+   "chat": 9005,
+   "text": "I still haven't paid, sorry - will pay tomorrow. When does it ship?",
+   "expect": "ask_again:status"
+  },
+  {
+   "chat": 9013,
+   "text": "The parcel came damaged",
+   "expect": "exception:other"
+  },
+  {
+   "chat": 9012,
+   "text": "What's the shipping cost to Germany?",
+   "expect": "answer:shipping"
+  },
+  {
+   "chat": 9009,
+   "text": "Скільки ще чекати?",
+   "expect": "ask_again:status"
+  },
+  {
+   "chat": 9004,
+   "text": "Can I change my order to the blue mug?",
+   "expect": "exception:other"
+  },
+  {
+   "chat": 9010,
+   "text": "Сколько стоит доставка в Польшу?",
+   "expect": "answer:shipping"
+  }
+ ]
+}

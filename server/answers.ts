@@ -84,8 +84,18 @@ const STATUS = [
   / (вже|уже) (відправили|отправили)/,
   / (трек|трекінг|трекинг) /,
 ]
+// "My mug arrived broken", "the tracking link doesn't work": a problem goes to her, never an automatic answer.
+const PROBLEM = [
+  / (doesn'?t|does not|don'?t|isn'?t|is not|not) (work|working|arrive|arrived|open|load) /,
+  / (broken|broke|damaged|cracked|wrong|missing|lost|refund|return|complaint) /,
+  / (не працює|не працюе|не работает|не прийшло|не пришло|не прийшла|не пришла|розбит\p{L}*|разбит\p{L}*|пошкоджен\p{L}*|поврежден\p{L}*|повернення|возврат) /u,
+]
+// "is it still available?": an item from an earlier message is used only when this one points back at it.
+export const POINTS_BACK = / (it|its|them|they|one|ones|this|that|these|those|він|вона|воно|його|її|їх|он|она|оно|его|ее|её|их) /
+
 const SHIPPING = [
-  / (ship|ships|shipping|deliver|delivers|delivery|send|post|postage|mail) (it |them |this |that |a parcel |parcels )?(to|in|into|within|abroad) /,
+  / (ship|ships|shipping|deliver|delivers|delivery|send|post|postage|mail) (\p{L}+ ){0,2}(to|into|within|abroad) /u,
+  / (ship|ships|shipping|deliver|delivers|delivery|send|post|postage|mail) (it |them |this |that |a parcel |parcels )?in /,
   / (ship|deliver|send) (internationally|abroad|worldwide|overseas) /,
   / how much (is |for |does )?(it )?(the )?(shipping|delivery|postage)/,
   / how much to /,
@@ -209,6 +219,7 @@ export function makeAnswerer(shop: ShopFacts): Answerer {
     const exception = (topic: Topic, missing: string): Triage => ({ kind: 'exception', topic, draft: '', missing })
 
     if (isAck(t)) return { kind: 'ack', topic: 'other', draft: '' }
+    if (any(PROBLEM, t)) return exception('other', 'Not in your list')
 
     // ---- "where is my order?" ----
     if (any(STATUS, t)) {
@@ -290,7 +301,7 @@ export function makeAnswerer(shop: ShopFacts): Answerer {
     const askPrice = any(PRICE, t)
     if (askStock || askPrice) {
       let item = findItem(shop.catalogue, t)
-      for (let i = recent.length - 1; !item && i >= 0; i--) item = findItem(shop.catalogue, normalize(recent[i]))
+      for (let i = recent.length - 1; !item && POINTS_BACK.test(t) && i >= 0; i--) item = findItem(shop.catalogue, normalize(recent[i]))
       const topic: Topic = askStock ? 'stock' : 'price'
       if (!item) {
         // "do you have a discount?" with no item in sight is not a stock question we can answer.

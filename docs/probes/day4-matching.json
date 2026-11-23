@@ -1,0 +1,273 @@
+{
+ "date": "2026-11-23T15:10:31.335Z",
+ "messages60": {
+  "messages": 60,
+  "exact": 56,
+  "accuracy": 0.933,
+  "matching": {
+   "predicted": 33,
+   "labelled": 33,
+   "correct": 33,
+   "precision": 1,
+   "recall": 1
+  },
+  "silentlyDropped": 0,
+  "wrongDrafts": 0,
+  "inventedNumbers": [],
+  "perClass": [
+   {
+    "label": "ack",
+    "support": 7,
+    "predicted": 5,
+    "correct": 5,
+    "precision": 1,
+    "recall": 0.714
+   },
+   {
+    "label": "answer:price",
+    "support": 4,
+    "predicted": 4,
+    "correct": 4,
+    "precision": 1,
+    "recall": 1
+   },
+   {
+    "label": "answer:shipping",
+    "support": 7,
+    "predicted": 7,
+    "correct": 7,
+    "precision": 1,
+    "recall": 1
+   },
+   {
+    "label": "answer:status",
+    "support": 1,
+    "predicted": 1,
+    "correct": 1,
+    "precision": 1,
+    "recall": 1
+   },
+   {
+    "label": "answer:stock",
+    "support": 8,
+    "predicted": 8,
+    "correct": 8,
+    "precision": 1,
+    "recall": 1
+   },
+   {
+    "label": "ask_again:status",
+    "support": 8,
+    "predicted": 8,
+    "correct": 8,
+    "precision": 1,
+    "recall": 1
+   },
+   {
+    "label": "exception:other",
+    "support": 9,
+    "predicted": 9,
+    "correct": 7,
+    "precision": 0.778,
+    "recall": 0.778
+   },
+   {
+    "label": "exception:price",
+    "support": 1,
+    "predicted": 1,
+    "correct": 1,
+    "precision": 1,
+    "recall": 1
+   },
+   {
+    "label": "exception:shipping",
+    "support": 3,
+    "predicted": 3,
+    "correct": 3,
+    "precision": 1,
+    "recall": 1
+   },
+   {
+    "label": "exception:status",
+    "support": 4,
+    "predicted": 4,
+    "correct": 4,
+    "precision": 1,
+    "recall": 1
+   },
+   {
+    "label": "exception:stock",
+    "support": 2,
+    "predicted": 4,
+    "correct": 2,
+    "precision": 0.5,
+    "recall": 1
+   },
+   {
+    "label": "order",
+    "support": 5,
+    "predicted": 5,
+    "correct": 5,
+    "precision": 1,
+    "recall": 1
+   },
+   {
+    "label": "stop",
+    "support": 1,
+    "predicted": 1,
+    "correct": 1,
+    "precision": 1,
+    "recall": 1
+   }
+  ],
+  "misses": [
+   {
+    "n": 10,
+    "text": "Is there a discount for two?",
+    "expect": "exception:other",
+    "got": "exception:stock",
+    "draft": "",
+    "ok": false
+   },
+   {
+    "n": 46,
+    "text": "I'll take a look later",
+    "expect": "ack",
+    "got": "exception:other",
+    "draft": "",
+    "ok": false
+   },
+   {
+    "n": 52,
+    "text": "Thanks, no rush",
+    "expect": "ack",
+    "got": "exception:other",
+    "draft": "",
+    "ok": false
+   },
+   {
+    "n": 60,
+    "text": "Do you have a gift box option?",
+    "expect": "exception:other",
+    "got": "exception:stock",
+    "draft": "",
+    "ok": false
+   }
+  ]
+ },
+ "heldout20": {
+  "messages": 20,
+  "exact": 17,
+  "accuracy": 0.85,
+  "matching": {
+   "predicted": 10,
+   "labelled": 12,
+   "correct": 10,
+   "precision": 1,
+   "recall": 0.833
+  },
+  "silentlyDropped": 0,
+  "wrongDrafts": 0,
+  "inventedNumbers": [],
+  "perClass": [
+   {
+    "label": "ack",
+    "support": 2,
+    "predicted": 1,
+    "correct": 1,
+    "precision": 1,
+    "recall": 0.5
+   },
+   {
+    "label": "answer:price",
+    "support": 1,
+    "predicted": 1,
+    "correct": 1,
+    "precision": 1,
+    "recall": 1
+   },
+   {
+    "label": "answer:shipping",
+    "support": 3,
+    "predicted": 3,
+    "correct": 3,
+    "precision": 1,
+    "recall": 1
+   },
+   {
+    "label": "answer:stock",
+    "support": 2,
+    "predicted": 1,
+    "correct": 1,
+    "precision": 1,
+    "recall": 0.5
+   },
+   {
+    "label": "ask_again:status",
+    "support": 5,
+    "predicted": 4,
+    "correct": 4,
+    "precision": 1,
+    "recall": 0.8
+   },
+   {
+    "label": "exception:other",
+    "support": 4,
+    "predicted": 6,
+    "correct": 4,
+    "precision": 0.667,
+    "recall": 1
+   },
+   {
+    "label": "exception:shipping",
+    "support": 1,
+    "predicted": 1,
+    "correct": 1,
+    "precision": 1,
+    "recall": 1
+   },
+   {
+    "label": "exception:stock",
+    "support": 1,
+    "predicted": 2,
+    "correct": 1,
+    "precision": 0.5,
+    "recall": 1
+   },
+   {
+    "label": "order",
+    "support": 1,
+    "predicted": 1,
+    "correct": 1,
+    "precision": 1,
+    "recall": 1
+   }
+  ],
+  "misses": [
+   {
+    "n": 2,
+    "text": "Чи є ще зелені вази?",
+    "expect": "answer:stock",
+    "got": "exception:stock",
+    "draft": "",
+    "ok": false
+   },
+   {
+    "n": 12,
+    "text": "Спасибо, жду",
+    "expect": "ack",
+    "got": "exception:other",
+    "draft": "",
+    "ok": false
+   },
+   {
+    "n": 18,
+    "text": "Скільки ще чекати?",
+    "expect": "ask_again:status",
+    "got": "exception:other",
+    "draft": "",
+    "ok": false
+   }
+  ]
+ }
+}

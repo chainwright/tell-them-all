@@ -66,9 +66,11 @@ export function makeOrderDetector(catalogue: CatalogueItem[]): OrderDetector {
     const paid = !negated && any(PAID, t)
     const take = any(TAKE, t)
     if (!paid && !take) return null
-    // The item is named in this message, or (for "paid" after "I'll take…") in a recent one.
+    // The item is named in this message, or in a recent one when this one is a payment ("paid"
+    // after "I'll take…") or points back at it ("I'll take it"). "I'll take a look" is no order.
     let item = findItem(catalogue, t)
-    for (let i = recent.length - 1; !item && i >= 0; i--) item = findItem(catalogue, normalize(recent[i]))
+    const back = paid || / (it|them|one|ones|this|that|його|її|їх|его|ее|её|их) /.test(t)
+    for (let i = recent.length - 1; !item && back && i >= 0; i--) item = findItem(catalogue, normalize(recent[i]))
     if (!item) return null
     return { item, paid }
   }

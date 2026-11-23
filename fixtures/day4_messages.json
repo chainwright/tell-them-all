@@ -1,0 +1,451 @@
+{
+ "about": "60 customer messages for one shop week, hand-labelled with the outcome the product should give (written before the matcher was run on them). Labels: 'order', 'ack' (no reply needed), 'stop', or '<card kind>:<topic>'. answer = drafted from her list; exception = she answers (a fact is missing, or it is not in her list); ask_again = asked again after an update she sent. Before the messages: Anna and Jonas were told 'shipped', every other open order 'the kiln broke, orders ship Monday'. Names and ids are made up.",
+ "customers": [
+  {
+   "chatId": 9001,
+   "name": "Anna",
+   "bot": true
+  },
+  {
+   "chatId": 9002,
+   "name": "Jonas"
+  },
+  {
+   "chatId": 9003,
+   "name": "Priya"
+  },
+  {
+   "chatId": 9004,
+   "name": "Tom",
+   "bot": true
+  },
+  {
+   "chatId": 9005,
+   "name": "Sara"
+  },
+  {
+   "chatId": 9006,
+   "name": "Ben"
+  },
+  {
+   "chatId": 9007,
+   "name": "Олена",
+   "before": "Добрий день!"
+  },
+  {
+   "chatId": 9008,
+   "name": "Ігор",
+   "before": "Привіт!"
+  },
+  {
+   "chatId": 9009,
+   "name": "Марія",
+   "bot": true,
+   "before": "Добрий день!"
+  },
+  {
+   "chatId": 9010,
+   "name": "Дмитрий",
+   "before": "Здравствуйте"
+  },
+  {
+   "chatId": 9011,
+   "name": "Наталья",
+   "before": "Здравствуйте"
+  },
+  {
+   "chatId": 9012,
+   "name": "Lena"
+  },
+  {
+   "chatId": 9013,
+   "name": "Mark",
+   "bot": true
+  },
+  {
+   "chatId": 9014,
+   "name": "Оксана",
+   "before": "Добрий вечір!"
+  },
+  {
+   "chatId": 9015,
+   "name": "Kate"
+  }
+ ],
+ "orders": [
+  {
+   "chatId": 9001,
+   "item": "blue mug",
+   "paid": true
+  },
+  {
+   "chatId": 9002,
+   "item": "speckled bowl",
+   "paid": true
+  },
+  {
+   "chatId": 9004,
+   "item": "green vase",
+   "paid": true
+  },
+  {
+   "chatId": 9005,
+   "item": "espresso cup",
+   "paid": false
+  },
+  {
+   "chatId": 9007,
+   "item": "blue mug",
+   "paid": true
+  },
+  {
+   "chatId": 9009,
+   "item": "green vase",
+   "paid": true
+  },
+  {
+   "chatId": 9011,
+   "item": "speckled bowl",
+   "paid": true
+  },
+  {
+   "chatId": 9013,
+   "item": "blue mug",
+   "paid": true,
+   "tracking": "RR987654321UA",
+   "status": "shipped"
+  }
+ ],
+ "updates": [
+  "Anna and Jonas shipped",
+  "the kiln broke, orders ship Monday"
+ ],
+ "messages": [
+  {
+   "chat": 9003,
+   "text": "Hi! Is the blue mug still available?",
+   "expect": "answer:stock"
+  },
+  {
+   "chat": 9006,
+   "text": "do you still have green vases?",
+   "expect": "answer:stock"
+  },
+  {
+   "chat": 9008,
+   "text": "Добрий день, синя чашка ще є?",
+   "expect": "answer:stock"
+  },
+  {
+   "chat": 9010,
+   "text": "Зелёная ваза есть в наличии?",
+   "expect": "answer:stock"
+  },
+  {
+   "chat": 9012,
+   "text": "Are the speckled bowls sold out?",
+   "expect": "answer:stock",
+   "note": "stock 0: the honest answer is sold out"
+  },
+  {
+   "chat": 9015,
+   "text": "any espresso cups left?",
+   "expect": "exception:stock",
+   "note": "no stock count in her list"
+  },
+  {
+   "chat": 9014,
+   "text": "А крапчаста миска є?",
+   "expect": "answer:stock"
+  },
+  {
+   "chat": 9003,
+   "text": "Is it still available in blue?",
+   "expect": "answer:stock",
+   "note": "item from her earlier message"
+  },
+  {
+   "chat": 9006,
+   "text": "Do you have anything in yellow?",
+   "expect": "exception:stock",
+   "note": "no such item: ask her"
+  },
+  {
+   "chat": 9015,
+   "text": "Is there a discount for two?",
+   "expect": "exception:other",
+   "note": "not a stock question"
+  },
+  {
+   "chat": 9003,
+   "text": "How much is the green vase?",
+   "expect": "answer:price"
+  },
+  {
+   "chat": 9008,
+   "text": "Скільки коштує зелена ваза?",
+   "expect": "answer:price"
+  },
+  {
+   "chat": 9010,
+   "text": "Сколько стоит синяя кружка?",
+   "expect": "answer:price"
+  },
+  {
+   "chat": 9012,
+   "text": "What's the price of the espresso cup?",
+   "expect": "exception:price",
+   "note": "no price in her list"
+  },
+  {
+   "chat": 9014,
+   "text": "Яка ціна крапчастої миски?",
+   "expect": "answer:price"
+  },
+  {
+   "chat": 9015,
+   "text": "how much for the blue mug and is it in stock?",
+   "expect": "answer:stock",
+   "note": "stock and price in one reply"
+  },
+  {
+   "chat": 9003,
+   "text": "Do you ship to Germany?",
+   "expect": "answer:shipping"
+  },
+  {
+   "chat": 9006,
+   "text": "How much is shipping to Poland?",
+   "expect": "answer:shipping"
+  },
+  {
+   "chat": 9012,
+   "text": "Do you ship to Norway?",
+   "expect": "exception:shipping",
+   "note": "not in her shipping list"
+  },
+  {
+   "chat": 9015,
+   "text": "can you send it to the USA?",
+   "expect": "answer:shipping",
+   "note": "an honest no from her list"
+  },
+  {
+   "chat": 9010,
+   "text": "Доставляете в Германию? Сколько?",
+   "expect": "answer:shipping"
+  },
+  {
+   "chat": 9008,
+   "text": "Чи відправляєте в Україну?",
+   "expect": "answer:shipping"
+  },
+  {
+   "chat": 9014,
+   "text": "Скільки коштує доставка в Австрію?",
+   "expect": "answer:shipping"
+  },
+  {
+   "chat": 9006,
+   "text": "Do you ship internationally?",
+   "expect": "exception:shipping",
+   "note": "no place named"
+  },
+  {
+   "chat": 9012,
+   "text": "shipping to Canada?",
+   "expect": "exception:shipping",
+   "note": "not in her list"
+  },
+  {
+   "chat": 9003,
+   "text": "What are delivery times to Austria?",
+   "expect": "answer:shipping"
+  },
+  {
+   "chat": 9001,
+   "text": "Hi, any news on my order?",
+   "expect": "ask_again:status",
+   "note": "told: shipped"
+  },
+  {
+   "chat": 9002,
+   "text": "Has my bowl shipped?",
+   "expect": "ask_again:status",
+   "note": "told: shipped"
+  },
+  {
+   "chat": 9004,
+   "text": "When will mine ship?",
+   "expect": "ask_again:status",
+   "note": "told: ships Monday"
+  },
+  {
+   "chat": 9007,
+   "text": "Коли відправите моє замовлення?",
+   "expect": "ask_again:status",
+   "note": "told: ships Monday"
+  },
+  {
+   "chat": 9009,
+   "text": "Де моя ваза?",
+   "expect": "ask_again:status",
+   "note": "told: ships Monday"
+  },
+  {
+   "chat": 9011,
+   "text": "Когда будет отправка?",
+   "expect": "ask_again:status",
+   "note": "told: ships Monday"
+  },
+  {
+   "chat": 9013,
+   "text": "Where is my parcel? Tracking number please",
+   "expect": "answer:status",
+   "note": "shipped earlier, tracking on the list"
+  },
+  {
+   "chat": 9003,
+   "text": "When will my order ship?",
+   "expect": "exception:status",
+   "note": "no order from her"
+  },
+  {
+   "chat": 9005,
+   "text": "any update on my espresso cup?",
+   "expect": "ask_again:status",
+   "note": "told: ships Monday"
+  },
+  {
+   "chat": 9010,
+   "text": "Уже отправили?",
+   "expect": "exception:status",
+   "note": "no order from him"
+  },
+  {
+   "chat": 9001,
+   "text": "The tracking link doesn't work",
+   "expect": "exception:other",
+   "note": "a problem, not a status question"
+  },
+  {
+   "chat": 9004,
+   "text": "is it on its way?",
+   "expect": "ask_again:status"
+  },
+  {
+   "chat": 9014,
+   "text": "Коли буде готово моє замовлення?",
+   "expect": "exception:status",
+   "note": "no order from her"
+  },
+  {
+   "chat": 9006,
+   "text": "where's my order??",
+   "expect": "exception:status",
+   "note": "no order from him"
+  },
+  {
+   "chat": 9012,
+   "text": "I'll take the green vase",
+   "expect": "order"
+  },
+  {
+   "chat": 9015,
+   "text": "I'd like to order two blue mugs, paid",
+   "expect": "order"
+  },
+  {
+   "chat": 9008,
+   "text": "Беру синю чашку, оплатив",
+   "expect": "order"
+  },
+  {
+   "chat": 9010,
+   "text": "Беру синюю кружку",
+   "expect": "order"
+  },
+  {
+   "chat": 9003,
+   "text": "paid!",
+   "expect": "order",
+   "note": "item from her earlier messages"
+  },
+  {
+   "chat": 9006,
+   "text": "I'll take a look later",
+   "expect": "ack",
+   "note": "no reply needed, not an order"
+  },
+  {
+   "chat": 9001,
+   "text": "Thank you!",
+   "expect": "ack"
+  },
+  {
+   "chat": 9008,
+   "text": "Дякую!",
+   "expect": "ack"
+  },
+  {
+   "chat": 9010,
+   "text": "Спасибо большое",
+   "expect": "ack"
+  },
+  {
+   "chat": 9015,
+   "text": "ok great",
+   "expect": "ack"
+  },
+  {
+   "chat": 9012,
+   "text": "👍",
+   "expect": "ack"
+  },
+  {
+   "chat": 9004,
+   "text": "Thanks, no rush",
+   "expect": "ack"
+  },
+  {
+   "chat": 9013,
+   "text": "STOP",
+   "expect": "stop"
+  },
+  {
+   "chat": 9003,
+   "text": "Can you make a custom mug with my dog's name?",
+   "expect": "exception:other"
+  },
+  {
+   "chat": 9006,
+   "text": "Do you do wholesale for cafes?",
+   "expect": "exception:other"
+  },
+  {
+   "chat": 9014,
+   "text": "Можна забрати самовивозом у суботу?",
+   "expect": "exception:other"
+  },
+  {
+   "chat": 9010,
+   "text": "Можно оплатить картой?",
+   "expect": "exception:other"
+  },
+  {
+   "chat": 9012,
+   "text": "My mug arrived broken",
+   "expect": "exception:other"
+  },
+  {
+   "chat": 9015,
+   "text": "Is the blue mug dishwasher safe?",
+   "expect": "exception:other"
+  },
+  {
+   "chat": 9002,
+   "text": "Do you have a gift box option?",
+   "expect": "exception:other"
+  }
+ ]
+}

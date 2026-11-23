@@ -22,7 +22,9 @@
     "probes": "node scripts/probes.ts",
     "demo": "node scripts/demo.ts",
     "feed": "node scripts/feed.ts",
-    "build-whisper": "sh scripts/build-whisper.sh"
+    "build-whisper": "sh scripts/build-whisper.sh",
+    "measure": "node scripts/measure-matching.ts",
+    "sim-day": "node scripts/sim-day.ts"
   },
   "dependencies": {
     "@evenrealities/even_hub_sdk": "0.0.16"
