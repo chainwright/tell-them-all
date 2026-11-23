@@ -33,7 +33,7 @@ export type Screen =
   | { name: 'inbox'; page?: number }
   /** `page`: which page of a long card; `confirm`: "Send to Anna?" after a tap that named no row. */
   | { name: 'card'; cardId: number; page?: number; confirm?: boolean; note?: string }
-  | { name: 'edit'; cardId: number; listening: boolean; heardMs: number; micError?: boolean; thinking?: boolean; heard?: string; note?: string; page?: number; confirm?: boolean }
+  | { name: 'edit'; cardId: number; listening: boolean; heardMs: number; micError?: boolean; thinking?: boolean; heard?: string; note?: string; page?: number; confirm?: boolean; byTap?: boolean }
   /** `wait`: the server has not answered yet (no auto-return to the list). */
   | { name: 'result'; text: string; ok: boolean; wait?: boolean }
   /** One-to-one Send accepted: the cancel window. `deadline` is local time (ms). */
@@ -41,7 +41,8 @@ export type Screen =
   /** `back`: the screen it was opened from (double tap returns there). */
   | { name: 'privacy'; back?: Screen }
   /** Hold-to-talk from the list: one spoken shop update. */
-  | { name: 'say'; listening: boolean; heardMs: number; thinking?: boolean; micError?: boolean; note?: string }
+  /** `byTap`: started with a tap, so a tap (not a release) ends it. */
+  | { name: 'say'; listening: boolean; heardMs: number; thinking?: boolean; micError?: boolean; note?: string; byTap?: boolean }
   /** The one-to-many card: who gets what. */
   | { name: 'fanout'; id: number; page?: number; confirm?: boolean; note?: string }
   /** Swipe through every message before sending; index = recipients.length is the summary with Send. */
@@ -415,10 +416,13 @@ function sentChoices(f: Fanout): string[] {
 const terminal = (f?: Fanout) => !f || f.status === 'sent' || f.status === 'cancelled'
 const cardWaiting = (c?: Card) => c?.status === 'scheduled' || c?.status === 'sending'
 
-/** At most MAX_ROWS rows: with more, four rows and a fifth "More" row that pages on (and back to the top). */
+/** The last list row: start an update by tap (long press is only the shortcut). */
+export const SAY_ROW = 'Say an update to everyone'
+
+/** At most MAX_ROWS rows, the last one SAY_ROW: with more, a "More" row pages on (and back to the top). */
 export function inboxPage(total: number, page: number): { from: number; to: number; more?: string; next: number } {
-  if (total <= MAX_ROWS) return { from: 0, to: total, next: 0 }
-  const per = MAX_ROWS - 1
+  if (total + 1 <= MAX_ROWS) return { from: 0, to: total, next: 0 }
+  const per = MAX_ROWS - 2
   const pages = Math.ceil(total / per)
   const p = ((page % pages) + pages) % pages
   const from = p * per
@@ -534,6 +538,7 @@ export function reduce(state: State, input: Input): { state: State; effects: Eff
       break
     case 'inbox': {
       if (input.type === 'long') return to({ name: 'say', listening: true, heardMs: 0 }, [{ type: 'mic', on: true, purpose: 'fact' }])
+      const sayByTap = () => to({ name: 'say', listening: true, heardMs: 0, byTap: true }, [{ type: 'mic', on: true, purpose: 'fact' }])
       const fanouts = state.fanouts ?? []
       const rows: Array<{ kind: 'fanout'; f: Fanout } | { kind: 'card'; c: Card }> = [
         ...fanouts.map((f) => ({ kind: 'fanout' as const, f })),
@@ -543,6 +548,7 @@ export function reduce(state: State, input: Input): { state: State; effects: Eff
         const pg = inboxPage(rows.length, s.page ?? 0)
         const shownRows = rows.slice(pg.from, pg.to)
         const labels = [...shownRows.map((r) => (r.kind === 'fanout' ? fanoutLabel(r.f) : inboxLabel(r.c))), ...(pg.more ? [pg.more] : [])]
+        if (input.index === labels.length || input.itemName === SAY_ROW) return sayByTap()
         if (pg.more && (input.index === labels.length - 1 || input.itemName === pg.more)) return to({ name: 'inbox', page: pg.next })
         const row = pickByLabel(labels.slice(0, shownRows.length), input, shownRows)
         if (row?.kind === 'card') {
@@ -554,14 +560,17 @@ export function reduce(state: State, input: Input): { state: State; effects: Eff
           return busy ? to({ name: 'sending', id: row.f.id }, [{ type: 'watch', id: row.f.id }]) : to({ name: 'fanout', id: row.f.id })
         }
       }
+      // Nothing waiting (a text page): a tap starts an update.
+      if (input.type === 'click' && rows.length === 0) return sayByTap()
       break
     }
     case 'say':
       if (input.type === 'long' && !s.listening && !s.thinking) return to({ name: 'say', listening: true, heardMs: 0 }, [{ type: 'mic', on: true, purpose: 'fact' }])
+      if (input.type === 'click' && s.listening && s.byTap) return to({ ...s, listening: false, thinking: true }, [{ type: 'mic', on: false }])
+      if (input.type === 'click' && !s.listening && !s.thinking) return to({ name: 'say', listening: true, heardMs: 0, byTap: true }, [{ type: 'mic', on: true, purpose: 'fact' }])
       if (input.type === 'mic_failed') return to({ ...s, listening: false, micError: true })
       if (input.type === 'audio' && s.listening) return to({ ...s, heardMs: s.heardMs + input.ms })
       if (input.type === 'long_release' && s.listening) return to({ ...s, listening: false, thinking: true }, [{ type: 'mic', on: false }])
-      if (input.type === 'click' && !s.listening && !s.thinking) return to({ name: 'inbox' })
       break
     case 'fanout': {
       const f = findFanout(state, s.id)
@@ -690,8 +699,13 @@ export function reduce(state: State, input: Input): { state: State; effects: Eff
         }
         break
       }
-      // Nothing heard yet: a tap says how to answer instead of doing nothing.
-      if (input.type === 'click' && !s.listening && !s.thinking) return to({ ...s, note: 'Hold the touchpad, say the reply, then release.' })
+      // Nothing heard yet: a tap starts talking, the next tap ends it (hold also works).
+      if (input.type === 'click' && s.listening && s.byTap) return to({ ...s, listening: false, thinking: true }, [{ type: 'mic', on: false }])
+      if (input.type === 'click' && !s.listening && !s.thinking) {
+        return to({ ...s, listening: true, heardMs: 0, micError: false, heard: undefined, note: undefined, page: 0, confirm: false, byTap: true }, [
+          { type: 'mic', on: true, purpose: 'reply', cardId: s.cardId },
+        ])
+      }
       break
     }
     case 'result':
@@ -819,15 +833,18 @@ export function view(state: State, now = Date.now()): View {
     case 'inbox': {
       const fanouts = state.fanouts ?? []
       if (state.cards.length === 0 && fanouts.length === 0) {
-        return textView(['Nothing waiting.', 'New Telegram chats show up here.', '', 'hold = say an update ("batch shipped")', 'double tap = exit'].map((t) => L(t, BRIGHT)), MAIN_MENU)
+        return textView(
+          [L('Nothing waiting.', BRIGHT), L('New Telegram questions show up here.', MID), L(''), L('tap = say an update to everyone,', MID), L('e.g. "batch shipped" · double tap = exit', DIM)],
+          MAIN_MENU,
+        )
       }
       const waiting = new Set(state.cards.filter((c) => c.status !== 'later').map((c) => c.chatId)).size
       const later = state.cards.filter((c) => c.status === 'later').length
       const head = `${waiting} customer${waiting === 1 ? '' : 's'} waiting${later ? ` · ${later} later` : ''} · tap one to answer`
       const labels = [...fanouts.map(fanoutLabel), ...state.cards.map(inboxLabel)]
       const pg = inboxPage(labels.length, s.page ?? 0)
-      const items = [...labels.slice(pg.from, pg.to), ...(pg.more ? [pg.more] : [])]
-      return listView([L(cut(head, LINE), MID), L('Tell everyone at once: hold and say "batch shipped"', DIM)], items, MAIN_MENU, { listUnderText: true })
+      const items = [...labels.slice(pg.from, pg.to), ...(pg.more ? [pg.more] : []), SAY_ROW]
+      return listView([L(cut(head, LINE), MID), L('Shipped a batch? Last row (or hold): "batch shipped"', DIM)], items, MAIN_MENU, { listUnderText: true })
     }
     case 'say': {
       const secs = (s.heardMs / 1000).toFixed(1)
@@ -838,7 +855,7 @@ export function view(state: State, now = Date.now()): View {
           : s.thinking
             ? ['Got it. Working out who to tell…']
             : wrap(s.note ?? 'Hold the touchpad and say the update.')
-      const help = s.listening ? 'release = done · double tap = cancel' : 'hold = speak · double tap = back'
+      const help = s.listening ? (s.byTap ? 'tap = done · double tap = cancel' : 'release = done · double tap = cancel') : 'tap or hold = speak · double tap = back'
       return textView([...lines.map((t) => L(t, BRIGHT)), L(''), L(help, DIM)])
     }
     case 'fanout': {
@@ -952,10 +969,11 @@ export function view(state: State, now = Date.now()): View {
           ? `Listening… ${secs} s`
           : s.thinking
             ? 'Got it. Turning it into text…'
-            : (s.note ?? 'Hold the touchpad and say the new reply.')
+            : (s.note ?? 'Say the reply: tap = start talking, or hold.')
       const title = card?.kind === 'exception' ? `Answer ${who}: "${card.quote}"` : `Edit reply to ${who}`
       const context = card?.kind === 'exception' && card.missing ? cut(card.missing, LINE) : ''
-      return textView([L(cut(title, LINE), DIM), L(context, MID), ...wrapped(status, BRIGHT), L(''), L('hold = speak · double tap = back', DIM)])
+      const help = s.listening ? (s.byTap ? 'tap = done · double tap = cancel' : 'release = done · double tap = cancel') : 'tap = start talking · double tap = back'
+      return textView([L(cut(title, LINE), DIM), L(context, MID), ...wrapped(status, BRIGHT), L(''), L(help, DIM)])
     }
     case 'result':
       return textView([...wrapped(s.text, s.ok ? BRIGHT : MID), L(''), L('tap = continue', DIM)])

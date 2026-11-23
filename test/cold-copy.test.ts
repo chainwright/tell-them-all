@@ -48,19 +48,20 @@ test('the list: plain header, row labels that say what to do, no jargon', () => 
   assert.equal(v.blocks[0].color < BRIGHT, true, 'the header is dimmer than the rows')
 })
 
-test('more than five rows: the fifth row pages on, nothing is half drawn', () => {
+test('more than five rows: a "More" row pages on, nothing is half drawn', () => {
   const cards = Array.from({ length: 9 }, (_, i) => card(i + 1))
   let s: State = { screen: { name: 'inbox' }, cards, shopConnected: true }
   let v = view(s)
   assert.ok((v.items?.length ?? 0) <= MAX_ROWS)
-  assert.match(v.items!.at(-1)!, /^More: 5 more waiting/)
-  s = reduce(s, { type: 'click', index: v.items!.length - 1 }).state
+  const more = v.items!.length - 2
+  assert.match(v.items![more], /^More: 6 more waiting/)
+  s = reduce(s, { type: 'click', index: more }).state
   v = view(s)
   assert.equal(s.screen.name, 'inbox')
-  assert.ok(v.items!.some((x) => x.includes('C5:')), 'next page')
+  assert.ok(v.items!.some((x) => x.includes('C4:')), 'next page')
   // A card on page 2 opens by its row.
   const r = reduce(s, { type: 'click', index: 0 })
-  assert.deepEqual(r.state.screen, { name: 'card', cardId: 5 })
+  assert.deepEqual(r.state.screen, { name: 'card', cardId: 4 })
 })
 
 test('a card says plainly who sends it', () => {
