@@ -1,0 +1,20 @@
+# Simulator probes (23 Nov 2026)
+
+Simulator 0.9.5, SDK 0.0.16, macOS (arm64). Run with `npm run probes`. Raw observations are in `probes.json`, and the screenshots come from `GET /api/screenshot/glasses`.
+This page records only what the simulator showed. Hardware may differ, and nothing here has been checked on a G2.
+
+| Probe | What we saw | Screenshot |
+|---|---|---|
+| Cyrillic card | Ukrainian renders in full in the list row and on the card: "Олена: Добрий день! Синя чашка ще є?", "Привіт, Олена! Дякую…", including є, і. | `probe-01-inbox-cyrillic-row.png`, `probe-02-cyrillic-card.png` |
+| List item limit | A list item over **63 UTF-8 bytes** is rejected and the whole `rebuildPageContainer` returns `false`. Simulator log: "list item text length 80 exceeds limit of 63 bytes". The docs say "64 characters", but Cyrillic takes 2 bytes a letter, so about 31 letters fit. The app now cuts labels by bytes. | none |
+| List selection | The firmware moves the highlight itself, so `down` sends no event to the app. A tap on row 2 arrives as `listEvent` with `currentSelectItemIndex: 1`. A tap on row 1 arrives without the index, sometimes as `listEvent` with no index and once as a bare `sysEvent`. The app treats a missing index as row 0. | none |
+| Long press | `long_press` / `long_press_release` arrive as `sysEvent` eventType 9 and 10, also while a list holds event capture. | `probe-03-edit-listening.png` |
+| Mic PCM | **Not verified.** This Mac has no audio input device. `--list-audio-input-devices` reports "No input devices available", the simulator logs "AudioControl error … coreaudio", and `audioControl(true)` returns `false`. No `audioEvent` arrived. The app now says "Microphone not available" and does not show a fake "Listening…". This needs a machine with a microphone, or the hardware. | `probe-04-edit-heard.png` |
+| textColor | Five distinct levels. Each row renders at a single alpha value: 0 → 131, 1 → 179, 2 → 197, 3 → 230, 4 → 255. Level 0 is visible in the simulator. The docs warn it may be near-invisible on hardware. | `probe-08-textcolor-levels.png` |
+| Contextual menu | `context_menu` raises an overlay on the left with only our two items (Refresh, Privacy). The simulator draws no system slots. It sends `FOREGROUND_ENTER` (4), then `down` + `click` sends `menuItemClickEvent {itemID: 2}`, then `FOREGROUND_EXIT` (5). | `probe-05-context-menu.png`, `probe-06-after-menu-pick.png` |
+| Restart keeps state | We opened a card, killed the simulator and started it again without `?reset=1`. The first frame came back on the same card ("ready screen=card"), from `localStorage`. | `probe-07-after-restart.png` |
+| Root double tap | The app calls `shutDownPageContainer(1)`, and the simulator logs `ShutDownPageContainer`. Simulator 0.9.5 **does not draw the system exit dialog**: the framebuffer goes blank (lit pixels 3454 → 0). `sim-check` therefore asserts the call, not the dialog. | `check-04-after-root-double-tap.png` |
+
+Other notes:
+- The first frame is our own "Connecting to your shop server…" page, then the list once the server answers. The display is never black.
+- Line height is about 27 px and the font is proportional. The card text, the draft and our 3-item action list fit on one screen.

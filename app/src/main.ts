@@ -16,6 +16,7 @@ import {
 import { reduce, view, withCards, type Effect, type Input, type State, type View } from './screens.ts'
 import { api, ApiError, loadSettings } from './api.ts'
 import { initCompanion, setCompanionStatus } from './companion.ts'
+import { runProbe } from './probe.ts'
 import type { ActionRequest } from '../../shared/types.ts'
 
 const STATE_KEY = 'tta.state.v1'
@@ -138,7 +139,8 @@ async function draw(): Promise<void> {
   }
   shown = v
   saveState(state)
-  log(`screen=${state.screen.name}`)
+  const sc = state.screen
+  log(`screen=${sc.name}${'cardId' in sc ? ` card=${sc.cardId}` : ''}`)
   setCompanionStatus(state)
 }
 
@@ -217,8 +219,9 @@ async function run(effects: Effect[]): Promise<void> {
     }
     else if (e.type === 'refresh') await refresh()
     else if (e.type === 'mic') {
-      await bridge.audioControl(e.on, AudioInputSource.Glasses)
-      log(`mic ${e.on ? 'on' : 'off'}`)
+      const ok = await bridge.audioControl(e.on, AudioInputSource.Glasses)
+      log(`mic ${e.on ? 'on' : 'off'} ok=${ok}`)
+      if (e.on && !ok) void handle({ type: 'mic_failed' }) // queued after this input; awaiting here would deadlock
     } else if (e.type === 'act') await act(e.cardId, { action: e.action, clientActionId: newActionId(), text: e.text })
   }
 }
@@ -295,6 +298,8 @@ function onEvent(event: EvenHubEvent): void {
 async function start(): Promise<void> {
   initCompanion(() => void refresh())
   bridge = await waitForEvenAppBridge()
+  const probe = new URLSearchParams(location.search).get('probe')
+  if (probe && (await runProbe(bridge, probe))) return
   bridge.onEvenHubEvent(onEvent)
   await draw() // first frame right away (cached cards or "Connecting…"), never a black screen
   log(`ready screen=${state.screen.name}`)

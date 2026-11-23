@@ -10,7 +10,7 @@ export type Screen =
   | { name: 'setup'; reason: SetupReason }
   | { name: 'inbox' }
   | { name: 'card'; cardId: number }
-  | { name: 'edit'; cardId: number; listening: boolean; heardMs: number }
+  | { name: 'edit'; cardId: number; listening: boolean; heardMs: number; micError?: boolean }
   | { name: 'result'; text: string; ok: boolean }
   | { name: 'privacy' }
 
@@ -27,6 +27,7 @@ export type Input =
   | { type: 'long_release' }
   | { type: 'menu'; id: number }
   | { type: 'audio'; ms: number }
+  | { type: 'mic_failed' }
   | { type: 'timeout' }
 
 export type Effect =
@@ -169,7 +170,8 @@ export function reduce(state: State, input: Input): { state: State; effects: Eff
       break
     }
     case 'edit':
-      if (input.type === 'long') return to({ ...s, listening: true, heardMs: 0 }, [{ type: 'mic', on: true }])
+      if (input.type === 'long') return to({ ...s, listening: true, heardMs: 0, micError: false }, [{ type: 'mic', on: true }])
+      if (input.type === 'mic_failed') return to({ ...s, listening: false, micError: true })
       if (input.type === 'long_release' && s.listening) return to({ ...s, listening: false }, [{ type: 'mic', on: false }])
       if (input.type === 'audio' && s.listening) return to({ ...s, heardMs: s.heardMs + input.ms })
       break
@@ -252,7 +254,9 @@ export function view(state: State): View {
       const card = find(state, s.cardId)
       const who = card?.customer ?? 'customer'
       const secs = (s.heardMs / 1000).toFixed(1)
-      const status = s.listening
+      const status = s.micError
+        ? 'Microphone not available. Hold to try again, or edit on your phone.'
+        : s.listening
         ? `Listening… ${secs} s`
         : s.heardMs > 0
           ? `Heard ${secs} s. Voice-to-text is not wired yet; the reply is unchanged.`

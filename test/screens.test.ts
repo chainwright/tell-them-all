@@ -75,6 +75,12 @@ test('Edit: long press opens the mic, PCM time is counted, release closes it', (
   assert.deepEqual(r.effects, [{ type: 'mic', on: false }])
 })
 
+test('Edit: a mic that fails to open says so instead of pretending to listen', () => {
+  const s: State = { ...inbox([card(1)]), screen: { name: 'edit', cardId: 1, listening: true, heardMs: 0 } }
+  const r = reduce(s, { type: 'mic_failed' })
+  assert.match(view(r.state).text, /Microphone not available/)
+})
+
 test('list labels fit the 63-byte item limit, also in Cyrillic', () => {
   const long = 'Олена: Добрий день! Синя чашка ще є? Хочу дві, і ще одну зелену.'
   const cut = cutBytes(long)

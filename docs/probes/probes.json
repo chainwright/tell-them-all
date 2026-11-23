@@ -1,0 +1,98 @@
+{
+  "simulator": "0.9.5",
+  "sdk": "0.0.16",
+  "at": "2026-11-23T14:24:28.801Z",
+  "list_down_then_click": [
+    "[tta] click index=1 name=-",
+    "[EvenAppBridge] EvenHub event: {\"jsonData\":{\"containerID\":2,\"containerName\":\"actions\",\"currentSelectItemIndex\":1},\"listEvent\":{\"containerID\":2,\"containerName\":\"actions\",\"currentSelectItemIndex\":1}}",
+    "[tta] screen=card card=2"
+  ],
+  "cyrillic_card_lit": 4973,
+  "long_press_on_list_page": [
+    "[EvenAppBridge] EvenHub event: {\"jsonData\":{\"eventType\":9},\"sysEvent\":{\"eventType\":9}}",
+    "[tta] long_press",
+    "[EvenAppBridge] EvenHub event: {\"jsonData\":{\"eventType\":10},\"sysEvent\":{\"eventType\":10}}",
+    "[tta] long_press_release"
+  ],
+  "open_edit": [
+    "[tta] click index=1 name=-",
+    "[EvenAppBridge] EvenHub event: {\"jsonData\":{\"containerID\":2,\"containerName\":\"actions\",\"currentSelectItemIndex\":1},\"listEvent\":{\"containerID\":2,\"containerName\":\"actions\",\"currentSelectItemIndex\":1}}",
+    "[tta] screen=edit card=2"
+  ],
+  "mic_hold_1500ms": [
+    "[EvenAppBridge] EvenHub event: {\"jsonData\":{\"eventType\":9},\"sysEvent\":{\"eventType\":9}}",
+    "[tta] screen=edit card=2",
+    "[tta] mic on ok=false",
+    "[tta] long_press",
+    "[tta] screen=edit card=2",
+    "[EvenAppBridge] EvenHub event: {\"jsonData\":{\"eventType\":10},\"sysEvent\":{\"eventType\":10}}",
+    "[tta] long_press_release"
+  ],
+  "mic_audio_event_lines": 0,
+  "sim_audio_log": [
+    "[2026-11-23T14:24:35Z INFO  evenhub_simulator_lib::flutter] AudioControl AudioControl { is_open: true }",
+    "[2026-11-23T14:24:35Z ERROR evenhub_simulator_lib::flutter] AudioControl error: A backend-specific error has occurred: An unknown error unknown to the coreaudio-rs API occurred",
+    "[2026-11-23T14:24:35Z INFO  evenhub_simulator_lib::flutter] TextContainerUpgrade container_id=Some(1) content=Some(\"Edit reply to Олена\\n\\nMicrophone not available. Hold to try again, or edit on your "
+  ],
+  "audio_input_devices": [
+    "ID                                   Name",
+    "  --                                   ----",
+    "[2026-11-23T14:24:38Z ERROR evenhub_simulator_lib] No input devices available"
+  ],
+  "double_back_twice": [
+    "[tta] double_click",
+    "[EvenAppBridge] EvenHub event: {\"jsonData\":{\"eventType\":3,\"eventSource\":1},\"sysEvent\":{\"eventType\":3,\"eventSource\":1}}",
+    "[tta] screen=card card=2",
+    "[tta] double_click",
+    "[EvenAppBridge] EvenHub event: {\"jsonData\":{\"eventType\":3,\"eventSource\":1},\"sysEvent\":{\"eventType\":3,\"eventSource\":1}}",
+    "[tta] screen=inbox",
+    "[tta] screen=inbox"
+  ],
+  "context_menu_open": [
+    "[EvenAppBridge] EvenHub event: {\"jsonData\":{\"eventType\":4},\"sysEvent\":{\"eventType\":4}}"
+  ],
+  "menu_lit_delta": -1249,
+  "context_menu_down_click": [
+    "[tta] menu item=2",
+    "[EvenAppBridge] EvenHub event: {\"jsonData\":{\"itemID\":2},\"menuItemClickEvent\":{\"itemID\":2}}",
+    "[tta] screen=privacy",
+    "[EvenAppBridge] EvenHub event: {\"jsonData\":{\"eventType\":5},\"sysEvent\":{\"eventType\":5}}"
+  ],
+  "go_to_card_before_restart": [
+    "[tta] double_click",
+    "[EvenAppBridge] EvenHub event: {\"jsonData\":{\"eventType\":3,\"eventSource\":1},\"sysEvent\":{\"eventType\":3,\"eventSource\":1}}",
+    "[tta] screen=inbox",
+    "[tta] click index=- name=-",
+    "[EvenAppBridge] EvenHub event: {\"jsonData\":{\"containerID\":2,\"containerName\":\"actions\"},\"listEvent\":{\"containerID\":2,\"containerName\":\"actions\"}}",
+    "[tta] screen=card card=1"
+  ],
+  "restart_ready_line": "[tta] ready screen=card",
+  "textcolor": {
+    "textColor0": {
+      "lit": 767,
+      "dominantAlpha": 131,
+      "distinctAlpha": 1
+    },
+    "textColor1": {
+      "lit": 753,
+      "dominantAlpha": 179,
+      "distinctAlpha": 1
+    },
+    "textColor2": {
+      "lit": 763,
+      "dominantAlpha": 197,
+      "distinctAlpha": 1
+    },
+    "textColor3": {
+      "lit": 764,
+      "dominantAlpha": 230,
+      "distinctAlpha": 1
+    },
+    "textColor4": {
+      "lit": 770,
+      "dominantAlpha": 255,
+      "distinctAlpha": 1
+    }
+  },
+  "console_errors": []
+}
