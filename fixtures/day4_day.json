@@ -1,0 +1,206 @@
+{
+ "about": "One shop day for npm run sim-day: 18 customer messages in English, Ukrainian and Russian, in two waves around the seller saying \"batch shipped\". 'do' is what she does on the glasses; 'say' is the text for --fake-stt. Names and ids are made up.",
+ "customers": [
+  {
+   "chatId": 8301,
+   "name": "Anna",
+   "bot": true
+  },
+  {
+   "chatId": 8302,
+   "name": "Jonas"
+  },
+  {
+   "chatId": 8303,
+   "name": "Олена",
+   "before": "Добрий день!"
+  },
+  {
+   "chatId": 8304,
+   "name": "Дмитрий",
+   "before": "Здравствуйте"
+  },
+  {
+   "chatId": 8305,
+   "name": "Priya"
+  },
+  {
+   "chatId": 8306,
+   "name": "Марія",
+   "before": "Добрий день!"
+  },
+  {
+   "chatId": 8307,
+   "name": "Tom",
+   "bot": true
+  },
+  {
+   "chatId": 8308,
+   "name": "Sara"
+  },
+  {
+   "chatId": 8309,
+   "name": "Ігор",
+   "before": "Привіт!"
+  },
+  {
+   "chatId": 8310,
+   "name": "Lena"
+  }
+ ],
+ "orders": [
+  {
+   "chatId": 8301,
+   "item": "speckled bowl",
+   "paid": true
+  },
+  {
+   "chatId": 8303,
+   "item": "green vase",
+   "paid": true
+  },
+  {
+   "chatId": 8307,
+   "item": "blue mug",
+   "paid": true,
+   "tracking": "RR123456785UA"
+  },
+  {
+   "chatId": 8310,
+   "item": "espresso cup",
+   "paid": true
+  }
+ ],
+ "updates": [],
+ "messages": [
+  {
+   "chat": 8302,
+   "text": "Hi, is the blue mug still available?",
+   "expect": "answer:stock",
+   "wave": 1,
+   "do": "send"
+  },
+  {
+   "chat": 8306,
+   "text": "Добрий день! Зелена ваза ще є?",
+   "expect": "answer:stock",
+   "wave": 1,
+   "do": "send"
+  },
+  {
+   "chat": 8304,
+   "text": "Здравствуйте, доставляете в Германию? Сколько стоит?",
+   "expect": "answer:shipping",
+   "wave": 1,
+   "do": "send"
+  },
+  {
+   "chat": 8305,
+   "text": "Do you ship to Norway?",
+   "expect": "exception:shipping",
+   "wave": 1,
+   "do": "voice:answer_norway.wav",
+   "say": "Yes, we ship to Norway. It's 18 euros and takes about a week."
+  },
+  {
+   "chat": 8308,
+   "text": "I'll take the green vase, paid just now",
+   "expect": "order",
+   "wave": 1,
+   "do": "add_order"
+  },
+  {
+   "chat": 8303,
+   "text": "Коли відправите моє замовлення?",
+   "expect": "exception:status",
+   "wave": 1,
+   "do": [
+    "later",
+    "done"
+   ]
+  },
+  {
+   "chat": 8309,
+   "text": "Скільки коштує синя чашка?",
+   "expect": "answer:price",
+   "wave": 1,
+   "do": "send"
+  },
+  {
+   "chat": 8301,
+   "text": "thank you!",
+   "expect": "ack",
+   "wave": 1
+  },
+  {
+   "chat": 8310,
+   "text": "Can you make a mug with my cat's name on it?",
+   "expect": "exception:other",
+   "wave": 1,
+   "do": "voice:answer_custom_mug.wav",
+   "say": "Yes, I can make one. Custom mugs take two weeks."
+  },
+  {
+   "chat": 8304,
+   "text": "А синяя кружка есть?",
+   "expect": "answer:stock",
+   "wave": 1,
+   "do": "send"
+  },
+  {
+   "chat": 8301,
+   "text": "Any news on my order?",
+   "expect": "ask_again:status",
+   "wave": 2,
+   "do": "send"
+  },
+  {
+   "chat": 8307,
+   "text": "has mine shipped??",
+   "expect": "ask_again:status",
+   "wave": 2,
+   "do": "send"
+  },
+  {
+   "chat": 8302,
+   "text": "Great, I'll take the blue mug",
+   "expect": "order",
+   "wave": 2,
+   "do": "add_order"
+  },
+  {
+   "chat": 8308,
+   "text": "When will mine ship?",
+   "expect": "ask_again:status",
+   "wave": 2,
+   "do": "send"
+  },
+  {
+   "chat": 8305,
+   "text": "Thanks! How much is the espresso cup?",
+   "expect": "exception:price",
+   "wave": 2,
+   "do": "voice:answer_espresso_price.wav",
+   "say": "The espresso cup is 15 euros."
+  },
+  {
+   "chat": 8306,
+   "text": "А крапчаста миска є?",
+   "expect": "answer:stock",
+   "wave": 2,
+   "do": "send"
+  },
+  {
+   "chat": 8304,
+   "text": "Спасибо!",
+   "expect": "ack",
+   "wave": 2
+  },
+  {
+   "chat": 8309,
+   "text": "STOP",
+   "expect": "stop",
+   "wave": 2
+  }
+ ]
+}

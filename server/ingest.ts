@@ -168,9 +168,14 @@ function ingestBusinessMessage(db: Db, m: TgMessage, opts: IngestOptions): Inges
 }
 
 function upsertQuestionCard(db: Db, chatId: number, messageRowId: number, text: string, tri: Triage, now: number): number {
+  // One open card per chat and topic: "any news?" twice is one card, but "do you ship to
+  // Germany?" and then "is the blue mug available?" are two, so no question is lost.
   const open = db
-    .prepare(`SELECT id FROM cards WHERE chat_id = ? AND kind IN ${QUESTION_KINDS} AND status IN ('pending','later','failed') ORDER BY id DESC LIMIT 1`)
-    .get(chatId) as { id: number } | undefined
+    .prepare(
+      `SELECT id FROM cards WHERE chat_id = ? AND kind IN ${QUESTION_KINDS} AND COALESCE(topic, 'other') = ? AND status IN ('pending','later','failed')
+        ORDER BY id DESC LIMIT 1`,
+    )
+    .get(chatId, tri.topic) as { id: number } | undefined
   const vals = [tri.kind, text, messageRowId, tri.draft, tri.topic, tri.factLine ?? null, tri.missing ?? null, tri.toldText ?? null, tri.toldAt ?? null]
   if (open) {
     db.prepare(

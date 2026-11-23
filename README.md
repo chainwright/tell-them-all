@@ -81,6 +81,23 @@ Reply via your chat: "Hi Jonas, yes, the blue mug is in stock - 2 left. Shall I 
 - Facts change: a sent "blue mugs sold out" updates the stock sheet, and open cards are answered again, so no card still says "2 left".
 - Language: English, Ukrainian or Russian, taken from the customer's own messages.
 
+### One day, cleared from the glasses (`npm run sim-day`)
+
+`fixtures/day4_day.json` is one shop day: 18 customer messages in English, Ukrainian and Russian, in two waves around "batch shipped". The script runs the real app in the simulator against the real server (fake Telegram, local whisper.cpp), and the seller clears everything from the glasses:
+
+- **Morning, 10 messages, 9 cards** ("thank you!" makes none). Four answers from her list go out with one tap each: stock in English and Ukrainian, shipping in Russian, a price in Ukrainian. Two answers are by voice: Norway is not in her shipping list, and a custom-mug request. One order is added and confirmed. One "when will mine ship?" has no ship date yet, so she taps Later. Дмитрий asks about shipping and then about the blue mug before she answers: that is two cards, and neither question is lost.
+- **Midday**: she holds and says "batch shipped". The card shows the 5 paid open orders. She opens the preview, goes back twice to the list (the update stays as a draft row), opens it again and sends.
+- **Afternoon, 8 messages**: three "any news?" / "has mine shipped??" become ask-again cards with Resend. There is one new order, a price that is missing from her list (she answers by voice), and a sold-out answer in Ukrainian. "Спасибо!" and STOP make no card. The question she put off in the morning now says `Your update at 09:18 answered it`, and she taps Done.
+- **End**: `Nothing waiting`. On the first card the script also walks back one step at a time: Edit, double tap back to the card, the OS menu to Privacy, double tap back to that same card, double tap to the list.
+
+Every sent text is checked against the card it came from. A tap sends the card's own draft. A voice answer sends exactly the text the glasses showed: whisper heard "The espresso cup is €15." and that is what went out. No draft has a number that is not in her facts. Result of the run (`docs/probes/day4-day.json`): 18 messages, 16 cards cleared, 19 messages sent (including the 5 updates), 68 simulator inputs for the whole day (that includes moving the highlight and the back-walk), 84 s of wall time. Voice answers took 5.1-7.6 s each, from tapping "Answer by voice" to sent. That includes speaking the answer in real time (2.2-4.3 s of audio) and speech-to-text.
+
+| Morning list | Answer from her list | Not in her list | Voice answer, exact text | Asks again | Answered by the update |
+|---|---|---|---|---|---|
+| ![](docs/probes/day4-01-morning-list.png) | ![](docs/probes/day4-02-answer-stock.png) | ![](docs/probes/day4-06-exception-shipping.png) | ![](docs/probes/day4-07-voice-answer-preview.png) | ![](docs/probes/day4-16-ask_again-status.png) | ![](docs/probes/day4-18-ask_again-status-answered.png) |
+
+**No dead ends.** `test/day4-screens.test.ts` walks every screen reachable from the list with every input. From each screen, double tap gets back to the list in at most 3 steps (on the 5 s countdown it cancels first). Every list item does something. Later, Done and Remind me always lead to an action. The walk found these dead ends, now fixed: cards for customers we can't reach, and Remind cards, had only "Later" and could never be closed (now `Done, told from phone`, and her own reply in that chat closes them too). Privacy opened from a card went back to the list instead of the card. Tapping an unreachable person in the preview gave no feedback. The Edit and Say screens ignored a tap. Running the day found one more: a second question from the same customer used to replace the first one on the card.
+
 ### Matching, measured
 
 `npm run measure` feeds hand-labelled customer messages through the same webhook path as Telegram and compares what the server made of each one with the label (`docs/probes/day4-matching.json`). "Matched" means the server drafted something on its own (an answer from the list, a resend, an order card). Precision: of those drafts, how many were the right kind of reply. Recall: of the messages that should get a draft, how many got the right one.
@@ -91,7 +108,7 @@ Reply via your chat: "Hi Jonas, yes, the blue mug is in stock - 2 left. Shall I 
 | Same 60 after the fixes (tuned on this set) | 56/60 | 33/33 = 1.00 | 33/33 = 1.00 | 0 | 0 | 0 |
 | 20 held out, written after the fixes, measured once | 17/20 | 10/10 = 1.00 | 10/12 = 0.83 | 0 | 0 | 0 |
 
-- The 60 messages (`fixtures/day4_messages.json`) are one shop week in English, Ukrainian and Russian: stock, price, shipping, order status, ask-again, orders, thanks, STOP, and off-list questions. I labelled them by the product rule before running the matcher. Several are hard on purpose.
+- The 60 messages (`fixtures/day4_messages.json`) are one shop week in English, Ukrainian and Russian: stock, price, shipping, order status, ask-again, orders, thanks, STOP, and off-list questions. We labelled them by the product rule before running the matcher. Several are hard on purpose.
 - The first run had three wrong automatic drafts: "Do you have anything in yellow?" was answered with the stock of the green vase from the customer's earlier message; "The tracking link doesn't work" got a resend of "shipped"; "I'll take a look later" became an order card. The fixes are general rules, not phrase patches: an item from an earlier message is used only when the new message points back at it ("is **it** still available?"), problem reports always go to the seller, and "I'll take…" without an item is not an order.
 - The second row is optimistic because the rules were tuned on that set. The held-out row is the honest one. Its misses all make an exception card instead of a draft (the seller answers herself), and none is a wrong automatic draft: "Чи є ще зелені вази?" (a plural form that is not in the catalogue's word list), "Скільки ще чекати?" (how much longer, with no "ship" word), "Спасибо, жду" (an extra card for a thank-you).
 - `npm test` keeps the safety lines at zero on both sets (no wrong automatic draft, nothing dropped, no number in a draft that is not in her facts) and fails if precision or recall falls below 0.95 on the 60.
@@ -128,6 +145,7 @@ npm run sim-check           # boots the simulator headless and checks the app en
 npm run sim-orders          # day 2: fixture week -> add-order card -> one tap -> order + confirmation
 npm run sim-batch           # day 3: voice "batch shipped" -> 9 customers -> preview -> Send / cancel (needs whisper.cpp, or --fake-stt)
 npm run measure             # day 4: hand-labelled messages -> matching precision / recall (docs/probes/day4-matching.json)
+npm run sim-day             # day 4: one shop day, 18 messages, cleared from the glasses (needs whisper.cpp, or --fake-stt)
 npm run probes              # platform probes, results in docs/probes/PROBES.md
 npm run demo                # everything local with the simulator window, fake Telegram, no credentials
 ```
@@ -203,6 +221,7 @@ No code. Before the build window we had only plans and research: the idea write-
 - Facts are fixed rules in English, with some Ukrainian and Russian. Anything else is refused, not guessed. Speech-to-text runs with `STT_LANGUAGE=en` by default, and the language has to be set per shop.
 - Speech-to-text is CPU-only in our build (no Metal), about 1.2 s per short phrase on an M4.
 - Order detection uses rules: it reads one item per message, no quantities, and only the catalogue's aliases. Every match is a proposal that the seller confirms.
+- Shipping times and prices go out exactly as the seller wrote them in her list. A Russian reply can therefore say "3-5 days" in English, until she writes that row in Russian.
 - Daily questions use rules too. A word form that is not in the catalogue's list ("зелені вази") or a question without the usual words ("how much longer?") becomes a card for the seller, not a draft. Matching was measured on our own hand-labelled messages, not on a real shop's chats.
 - Emoji are removed from the glasses text because the firmware font has none. The messages that go out are unchanged.
 - No real seller has used it yet.

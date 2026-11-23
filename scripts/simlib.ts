@@ -3,7 +3,7 @@
 // automation port. Only local processes; nothing leaves the machine.
 import { spawn, type ChildProcess } from 'node:child_process'
 import { inflateSync } from 'node:zlib'
-import { writeFileSync, mkdirSync } from 'node:fs'
+import { writeFileSync, mkdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { openDb, type Db } from '../server/db.ts'
@@ -11,6 +11,7 @@ import { createAppServer } from '../server/http.ts'
 import { FakeBotApi } from '../server/telegram/botApi.ts'
 import { handleUpdate, type IngestOptions } from '../server/ingest.ts'
 import { loadFixture, loadFixtureOrders, seedOrders } from '../server/fixtures.ts'
+import { chunkPcm, wavToPcm } from '../server/voice/transcriber.ts'
 import type { AppServer, ServerOptions } from '../server/http.ts'
 
 export const ROOT = new URL('..', import.meta.url).pathname
@@ -53,6 +54,11 @@ export async function startBackend(fixtures: string[], ingest: IngestOptions = {
   // Orders already on the list come first, so the week's "paid" messages don't make new cards.
   for (const f of fixtures) seedOrders(db, loadFixtureOrders(join(ROOT, f)))
   for (const f of fixtures) for (const u of loadFixture(join(ROOT, f))) handleUpdate(db, u, ingest)
+  return startBackendWith(db, bot, ingest, extras)
+}
+
+/** Serves an already built shop (see server/dayfixture.ts). */
+export async function startBackendWith(db: Db, bot: FakeBotApi, ingest: IngestOptions = {}, extras: BackendExtras = {}): Promise<Backend> {
   httpServer = createAppServer({
     db,
     bot,
@@ -263,4 +269,36 @@ export function decodePng(buf: Buffer): { width: number; height: number; rgba: U
     else rgba.set([px[i], px[i], px[i], 255], i * 4)
   }
   return { width, height, rgba }
+}
+
+/**
+ * Plays the glasses' microphone (the simulator on this Mac has none): hold, real-time 100 ms
+ * PCM chunks of a WAV into the session the app opened, release. Same route the app uses.
+ */
+export async function speak(base: string, wavPath: string): Promise<{ releasedAt: number; seconds: number }> {
+  let m = lastId()
+  await input('long_press')
+  await waitLog('mic on', 5000, m)
+  let sessionId: string | null = null
+  for (let i = 0; i < 40 && !sessionId; i++) {
+    sessionId = ((await (await fetch(`${base}/dev/voice/latest`)).json()) as { sessionId: string | null }).sessionId
+    if (!sessionId) await sleep(50)
+  }
+  if (!sessionId) throw new Error('no voice session opened by the app')
+  const pcm = wavToPcm(readFileSync(wavPath))
+  const chunks = chunkPcm(pcm)
+  for (let i = 0; i < chunks.length; i++) {
+    const r = await fetch(`${base}/api/voice/${sessionId}/pcm?seq=${i}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: new Uint8Array(chunks[i]),
+    })
+    if (!r.ok) throw new Error(`pcm chunk ${i} -> ${r.status}`)
+    await sleep(100)
+  }
+  m = lastId()
+  await input('long_press_release')
+  const releasedAt = Date.now()
+  await waitLog('mic off', 3000, m)
+  return { releasedAt, seconds: pcm.length / 32000 }
 }

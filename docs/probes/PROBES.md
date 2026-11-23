@@ -18,6 +18,9 @@ This page records only what the simulator showed. Hardware may differ, and nothi
 | Swipe on a text page | On a text container that holds event capture and has nothing to scroll, `up` / `down` reach the app as scroll boundary events (`SCROLL_TOP_EVENT` / `SCROLL_BOTTOM_EVENT`). The preview uses this: 8 downs moved through all 9 messages (`sim-batch`). On a list, the firmware moves the highlight and the app gets nothing (see above). | `day3-05-preview-1.png`, `day3-06-preview-9-lena.png` |
 | Restart in the middle of a send | We tapped Send and killed the simulator 2.5 s into the 5 s window. The server sent all 8 anyway. After the restart the app came back on the same screen and showed the result. | `day3-07-countdown.png`, `day3-08-result-after-restart.png` |
 
+| Menu from a card page | On a card (text + our action list), `context_menu`, then `down` + `click`, opens Privacy from the OS menu. Double tap returns to the same card (`sim-day`). | `day4-04-privacy-from-card.png` |
+| Long lists | With 7 cards under the header line, the list showed 5 full rows and cut the 6th at the bottom edge. The header line counts what is waiting. Scrolling to the hidden rows was not checked. | `day4-15-afternoon-list.png` |
+
 Other notes:
 - Mic, day 3: still no input device, so `sim-batch` opens the app with `?mic=feed`. The app opens the voice session as usual and ignores the failed `audioControl(true)`, and the script posts the PCM for it. The server path is the one the glasses use. The part from the G2 mic to `audioEvent` is not tested.
 - Emoji: a customer's "paid ✅" drew ✅ as an empty box (not dropped, as the docs say for unknown glyphs). The app now strips emoji from glasses text (`day2-02-add-order-card.png` is after the fix).

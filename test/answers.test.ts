@@ -152,13 +152,14 @@ test('"thanks!" makes no card; anything else off-list is an exception card to an
   assert.equal(s.bot.sent.at(-1)!.text, 'Yes, custom mugs take two weeks.')
 })
 
-test('one open question card per chat; her own reply from the phone closes it', async () => {
+test('one open card per chat and topic: a second question is not lost; her own reply from the phone closes them', async () => {
   const s = await shop()
   card(s, 2, 'Is the blue mug available?')
   card(s, 2, 'And do you ship to Austria?')
+  card(s, 2, 'Do you ship to Poland then?')
   const open = listInbox(s.db).filter((c) => c.chatId === 2)
-  assert.equal(open.length, 1)
-  assert.equal(open[0].topic, 'shipping')
+  assert.deepEqual(open.map((c) => c.topic).sort(), ['shipping', 'stock'])
+  assert.equal(open.find((c) => c.topic === 'shipping')?.quote, 'Do you ship to Poland then?', 'same topic: the newer question replaces it')
   handleUpdate(s.db, { update_id: 1, business_message: { ...customerMessage(2, 'Jonas', 'Yes!', Math.floor(Date.now() / 1000)).business_message!, from: { id: OWNER_ID, first_name: 'Olena' }, business_connection_id: BC_ID } })
   assert.equal(listInbox(s.db).filter((c) => c.chatId === 2).length, 0)
 })

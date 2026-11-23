@@ -1,0 +1,122 @@
+{
+ "date": "2026-11-23T15:18:54.467Z",
+ "stt": "whisper.cpp v1.9.5, ggml-small-q5_1, CPU",
+ "messages": 18,
+ "cards": 16,
+ "messagesSent": 19,
+ "taps": 68,
+ "dayWallMs": 84255,
+ "medianCardMs": 156,
+ "cardsCleared": [
+  {
+   "customer": "Jonas",
+   "kind": "answer-stock",
+   "action": "send",
+   "ms": 157,
+   "sent": "Hi Jonas, yes, the blue mug is in stock - 2 left. Shall I keep one for you?"
+  },
+  {
+   "customer": "Марія",
+   "kind": "answer-stock",
+   "action": "send",
+   "ms": 153,
+   "sent": "Привіт, Марія! Так, зелена ваза є, залишилось 1. Відкласти для вас?"
+  },
+  {
+   "customer": "Дмитрий",
+   "kind": "answer-shipping",
+   "action": "send",
+   "ms": 156,
+   "sent": "Здравствуйте, Дмитрий! Да, отправляем в Германию: 12 EUR, 3-5 days."
+  },
+  {
+   "customer": "Priya",
+   "kind": "exception-shipping",
+   "action": "voice",
+   "ms": 7638,
+   "sent": "Yes, we ship to Norway. It's 18 euros and takes about a week."
+  },
+  {
+   "customer": "Sara",
+   "kind": "add_order",
+   "action": "add_order",
+   "ms": 153,
+   "sent": "Thanks Sara! Order noted: paid, green vase. Updates: t.me/demo_shop_bot?start=c8308 · We keep your messages only to track orders; reply STOP to stop updates."
+  },
+  {
+   "customer": "Олена",
+   "kind": "exception-status",
+   "action": "later",
+   "ms": 458
+  },
+  {
+   "customer": "Ігор",
+   "kind": "answer-price",
+   "action": "send",
+   "ms": 155,
+   "sent": "Привіт, Ігор! Синя чашка коштує 28 EUR."
+  },
+  {
+   "customer": "Lena",
+   "kind": "exception-other",
+   "action": "voice",
+   "ms": 6925,
+   "sent": "Yes, I can make one. Custom mugs take two weeks."
+  },
+  {
+   "customer": "Дмитрий",
+   "kind": "answer-stock",
+   "action": "send",
+   "ms": 153,
+   "sent": "Здравствуйте, Дмитрий! Да, синяя кружка есть, осталось 2. Отложить для вас?"
+  },
+  {
+   "customer": "Anna",
+   "kind": "ask_again-status",
+   "action": "send",
+   "ms": 154,
+   "sent": "Hi Anna, your speckled bowl shipped today!"
+  },
+  {
+   "customer": "Tom",
+   "kind": "ask_again-status",
+   "action": "send",
+   "ms": 154,
+   "sent": "Hi Tom, your blue mug shipped today! Tracking: RR123456785UA."
+  },
+  {
+   "customer": "Jonas",
+   "kind": "add_order",
+   "action": "add_order",
+   "ms": 157,
+   "sent": "Thanks Jonas! Order noted: blue mug. Updates: t.me/demo_shop_bot?start=c8302 · We keep your messages only to track orders; reply STOP to stop updates."
+  },
+  {
+   "customer": "Sara",
+   "kind": "ask_again-status",
+   "action": "send",
+   "ms": 154,
+   "sent": "Hi Sara, your green vase shipped today!"
+  },
+  {
+   "customer": "Priya",
+   "kind": "exception-price",
+   "action": "voice",
+   "ms": 5115,
+   "sent": "The espresso cup is €15."
+  },
+  {
+   "customer": "Марія",
+   "kind": "answer-stock",
+   "action": "send",
+   "ms": 157,
+   "sent": "Привіт, Марія! На жаль, зараз немає в наявності: крапчаста миска. Написати, коли знову буде?"
+  },
+  {
+   "customer": "Олена",
+   "kind": "ask_again-status-answered",
+   "action": "done",
+   "ms": 153
+  }
+ ]
+}
