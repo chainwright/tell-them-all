@@ -407,10 +407,9 @@ function summaryChoices(f: Fanout): Array<{ label: string; choice: 'send' | 'lat
   return n > 0 ? [{ label: `Send to ${n}`, choice: 'send' }, { label: 'Later', choice: 'later' }] : [{ label: 'Later', choice: 'later' }]
 }
 
-/** One-tap lines after a send: OK, and Remind me for the people we could not reach. */
-function sentChoices(f: Fanout): string[] {
-  const missed = f.recipients.filter((r) => r.status === 'not_sent' || r.status === 'failed')
-  return missed.length ? ['OK', cutBytes(`Remind me: ${missed.map((r) => r.name).join(', ')}`)] : []
+/** After a send there is nothing to choose: whoever was not reached is already in the list to tell. */
+function sentChoices(_f: Fanout): string[] {
+  return []
 }
 
 const terminal = (f?: Fanout) => !f || f.status === 'sent' || f.status === 'cancelled'
@@ -870,7 +869,8 @@ export function view(state: State, now = Date.now()): View {
         L(cut(`Heard: "${f.heard}"`, LINE), DIM),
         ...wrapped(plus ? `${f.headline} · ${f.arithmetic}` : f.headline, BRIGHT),
         ...(live.length ? wrapped(`To: ${nameList(live)}`, MID) : [L('Nobody here can be messaged from the glasses.', MID)]),
-        ...(phone.length ? wrapped(`Not sent: ${nameList(phone)} - ${phone[0].note}`, MID) : []),
+        // The reason is on that person's preview page; here one line.
+        ...(phone.length ? wrapped(`Not sent: ${nameList(phone)} - you tell from your phone`, MID) : []),
         ...(f.tracking ? wrapped(f.tracking, MID) : []),
       ]
       const items = fanoutChoices(f, isSeen(state, f)).map((c) => c.label)
@@ -928,6 +928,7 @@ export function view(state: State, now = Date.now()): View {
         L(`${sent.length} messaged${f.kind === 'shipped' ? ' - orders updated' : ''}`, BRIGHT),
         ...missed.slice(0, 2).flatMap((r) => wrapped(`Not sent: ${r.name} - ${r.error ?? r.note}`, MID)),
         ...(missed.length > 2 ? [L(cut(`Also not sent: ${nameList(missed.slice(2))}`, LINE), MID)] : []),
+        ...(missed.length ? wrapped(`${nameList(missed)} ${missed.length === 1 ? 'is' : 'are'} in your list to tell from your phone.`, BRIGHT) : []),
       ]
       const items = sentChoices(f)
       return items.length ? listView(lines, items) : textView([...lines, L(''), L('tap = continue', DIM)])

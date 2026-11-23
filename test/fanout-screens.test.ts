@@ -125,9 +125,9 @@ test('Send: 5 s countdown with double tap = cancel, then progress, then the resu
   })
   s = reduce(s, { type: 'fanout', fanout: sent }).state
   const v = view(s)
-  assert.equal(v.text.replace(/\n/g, ' '), "8 messaged - orders updated Not sent: Lena - can't message from here (no message from them in 24 h)")
-  assert.deepEqual(v.items, ['OK', 'Remind me: Lena'])
-  assert.deepEqual(reduce(s, { type: 'click', index: 1 }).effects, [{ type: 'fanout_act', id: 5, action: 'remind' }, { type: 'refresh' }])
+  assert.equal(v.text.replace(/\n+/g, ' '), "8 messaged - orders updated Not sent: Lena - can't message from here (no message from them in 24 h) Lena is in your list to tell from your phone. tap = continue")
+  assert.equal(v.items, undefined, 'nothing to choose: the reminder is already in the list')
+  assert.deepEqual(reduce(s, { type: 'click' }).effects, [{ type: 'refresh' }])
 
   const cancelled = reduce({ ...s, screen: { name: 'sending', id: 5 } }, { type: 'fanout', fanout: batch({ status: 'cancelled' }) }).state
   assert.match(view(cancelled).text, /Cancelled. Nothing was sent/)

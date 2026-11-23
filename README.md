@@ -1,6 +1,6 @@
 # Tell-them-all
 
-For one-person shops that sell through Telegram. Say one phrase on Even Realities G2 glasses ("batch shipped") and every waiting customer gets their own exact message. Nothing goes out until you tap.
+For one-person shops that sell through Telegram. Say one phrase on Even Realities G2 glasses ("batch shipped") and every customer the app can reach gets their own exact message, in their own language; the ones it can't reach are named and put in your list to tell. Nothing goes out that the glasses did not show you in full, nothing goes out without your tap, and every send waits 5 s for a double tap to cancel.
 
 Entry for the Even Realities "Heads Up" hackathon (DoraHacks, 23–29 Nov 2026). Track 01 Messaging & News, plus Best Telegram integration.
 Author: Elite Product LLC.
@@ -19,7 +19,12 @@ Telegram (customers) ──> shop's Business bot ──> Tell-them-all server (N
 ```
 
 - The server does all the Telegram work. The glasses app holds no Telegram token and never calls Telegram itself. With the phone locked the WebView can stall, so the server has to finish any send it has accepted.
-- The glasses show one card at a time. The page carries our own action list (`Send to Anna` / `Edit` / `Later`). The OS contextual menu only holds secondary items (`Refresh`, `Privacy`).
+- The glasses show one card at a time. The page carries our own action list (`Send to Anna` / `Edit` / `Later`). The OS contextual menu only holds secondary items (`Check for new messages`, `Privacy`).
+- **Send what you saw.** Send and add-order carry the exact text the glasses drew (`shown`); the server refuses if its draft changed since (a newer message, new stock), and the glasses show the fresh card with `Anna's reply changed - look again`. A fan-out Send carries every message shown, and is refused if one differs or one more would go out.
+- **Nothing approvable is cut.** A draft that does not fit one screen is split into pages (`1/2 · tap or swipe = more`), and Send is on the last page. Only the customer's own quote may be shortened. A fan-out card names every recipient, and Send appears only after every message was on screen (swipe through all, then a summary page with `Send to 8`).
+- **A tap that names no row never sends.** The firmware reports a tap on the first row with no index (`docs/probes/PROBES.md`), so on a Send row it asks `Send to Anna? tap = yes · double tap = no`.
+- **One-to-one Send has the same 5 s cancel window as a fan-out**, held by the server: `Sending to Anna in 4s · double tap = cancel`.
+- **Never twice.** Each approved message (card + exact text) has its own key and is sent at most once. A Telegram call that does not answer (timeout, dropped connection) marks the card `Check chat`: it may have gone out, so it is never sent again on its own; the seller looks in her chat and taps `Done, it went out`. Only a definite refusal from Telegram (4xx) can be tried again.
 - Double tap goes back one step. On the root list, double tap calls `shutDownPageContainer(1)` (the system exit dialog).
 - Every action carries a client id, and the server applies each id at most once. If the WebView reloads in the middle of a send, the app retries with the same id and the customer still gets one message.
 - State (screen, last cards, a pending action) is kept in `localStorage`, so a reload comes back on the same screen and never starts black.
@@ -30,7 +35,7 @@ Telegram (customers) ──> shop's Business bot ──> Tell-them-all server (N
 |---|---|---|
 | `chat` | The customer wrote to the seller in the last 24 h and the Business bot has the reply right | `sendMessage` with `business_connection_id`, sent from the seller's own account |
 | `bot` | Otherwise, if the customer opened the shop bot through the link in the order confirmation | `sendMessage` from the shop bot |
-| `phone` | Neither | Not sent. The card names the person and the reason ("quiet 24 h+, not on shop bot"), so nobody is dropped silently |
+| `phone` | Neither | Not sent. The card names the person and the reason ("can't message from here (no message from them in 24 h)"), and a "tell from your phone" card with the exact text is put in the list, so nobody is dropped or counted as told silently |
 
 A customer who replies `STOP` gets no automated updates on any channel. A direct reply to their own question is still allowed.
 
@@ -39,28 +44,37 @@ A customer who replies `STOP` gets no automated updates on any channel. A direct
 The seller's own Telegram chats are the order list. There is no order form and no sign-up.
 - `server/orders.ts` uses fixed rules, no LLM. It looks for "I'll take …", "I'd like to order …", "беру / візьму …" and payments ("paid", "оплатил(а)", "оплатила", "переказала", including a payment-screenshot caption), and matches the item against the seller's catalogue (`fixtures/catalogue.demo.json`: names plus the words customers use).
 - These are not orders: questions ("is the blue mug available?"), promises ("will pay tomorrow", "оплачу завтра", "haven't paid yet"), and "take" with no product ("I'll take a nap").
-- Each match becomes one add-order card: `Anna: "paid"` / `Add to orders: blue mug · paid` / `Add order + tell Anna`. One tap puts the order on the list and sends the confirmation, which carries a "get updates" link to the shop bot, the privacy line and STOP. If Anna said "paid" after "I'll take…", her card is updated, not duplicated.
-- `GET /api/orders` returns the open orders with each customer's channel and the split line for a fan-out: `Send 6: 1 bot · 4 chat · 1 phone`.
+- Each match becomes one add-order card: `Anna: "paid"` / `Add to orders: blue mug` / `Anna says: paid - check your bank`, with `Add order, paid · tell Anna` / `Add, not paid yet · tell Anna` / `Later`. **"Paid" is the customer's claim until the seller picks it**: an order goes on the list as paid only when she says so. A later "I paid" for an order already on the list makes a `Says paid` card (`Mark paid` / `Not paid yet`), never a change by itself.
+- The confirmation (in the customer's language) says what was noted, carries the "get updates" link to the shop bot, one short line on why the shop keeps the messages, and STOP. It does not say "paid". If Anna said "paid" after "I'll take…", her card is updated, not duplicated.
+- A confirmed order takes one off the stock count she gave (at 0 the item is sold out), and open answers are drafted again, so two customers are not both told "2 left".
+- `GET /api/orders` returns the open orders with each customer's channel and the split line for a fan-out: `4 from your Telegram, 1 from your shop bot, 1 you tell from your phone`.
 
 ### One sentence, every waiting customer ("batch shipped")
 
-Hold the touchpad on the list and say the update. On release the glasses show who gets what:
+Hold the touchpad on the list and say the update, or tap the last row (`Say an update to everyone`), speak, and tap again. The glasses show who gets what:
 
 ```
-You said: "batch shipped."
-9 orders -> SHIPPED
-Send 9: 6 bot · 2 chat · 1 phone
-Not sent: Lena - quiet 24 h+, not on shop bot
-"Hi Anna, your blue mug shipped today!"
-> Send to 8   Preview all 9   Later
+Heard: "batch shipped."
+Shipped today: 9 paid orders
+To: Anna, Jonas, Priya, Sara, Tom, Marta, Олег, Марія
+Not sent: Lena - you tell from your phone
+Tracking for 1 of 9
+> See all 9 messages   Later
 ```
 
-- **Facts** (`server/facts.ts`, fixed rules, no LLM): shipped, delay ("the kiln broke, orders ship Monday": the day, and the reason only if she said it), sold out, back in stock ("4 left" = the first 4 who asked), pickup closed. Names narrow the list ("Anna and Jonas shipped", "everything shipped except Lena"). Names are matched against the order list, and Cyrillic names said in Latin also match ("Oleg" = Олег). A phrase that is none of these makes no card: `Heard "…". Not an update I know.`
+- **Facts** (`server/facts.ts`, fixed rules, no LLM): shipped, delay ("the kiln broke, orders ship Monday": the day, and the reason only if she said it), sold out, back in stock ("4 left" = the first 4 who asked), pickup closed. Names narrow the list ("Anna and Jonas shipped", "everything shipped except Lena"). Names are matched against the order list, and Cyrillic names said in Latin also match ("Oleg" = Олег). **A name never widens the list**: a first name two customers share is shown on the card for both, left out (`2 customers called Anna - tap if this one`), and the seller puts back the right one in the preview. A phrase that is none of these makes no card: `Heard "…". Not an update I know.`
 - **Who** (`server/fanout.ts`): shipped = open paid orders (unpaid ones are named as left out). Delay = open orders plus people who asked "where is my order" in the last 14 days, shown as `7 bought + 1 asked = 8`. Sold out / back = people who asked about that item and have no order for it.
-- **Exact text per person**: name, their items, the tracking number if the order has one, in the customer's language (English, Ukrainian, Russian, taken from their own messages). Same fact, same words. The preview shows exactly what goes out.
-- **Preview**: swipe through all N messages, one per page. Tap removes a person or puts them back. On someone we can't reach, tap = Remind me.
+- **Exact text per person**: name, their items, the tracking number if the order has one, all in the customer's language (see "Language"). Same fact, same words. The preview shows exactly what goes out, never cut.
+- **Preview**: swipe through all N messages, one per page, then a summary page: `You saw all 9 messages. Goes to 8: …` / `Send to 8`. Tap leaves a person out or puts them back (`tap = leave Tom out`). On someone we can't reach, tap = Remind me.
 - **Send**: `Sending to 8 in 5s - double tap = cancel`. Cancel is a different gesture from Send. After 5 s the **server** sends, one by one. On a 429 it waits `retry_after` and tries the same person again. Any other error marks that one person "Not sent" and the rest still go out. The glasses can close or reload at any point after the tap: the server finishes, and it resumes an accepted send after its own restart. A message that was mid-call when the server died is marked "unknown, check the chat" and is not sent twice.
-- **After**: `8 messaged - orders updated · Not sent: Lena` and `Remind me: Lena`, which puts a card in the list with her exact text, to send from the phone. "Shipped" marks every order she didn't remove as shipped, Lena's included.
+- **After**: `8 messaged - orders updated · Not sent: Lena · Lena is in your list to tell from your phone`. Everyone a fan-out did not reach gets a `Tell from phone` card with their exact text automatically, so nobody is counted as told who was not. "Shipped" marks every order she didn't leave out as shipped (the parcel did go), Lena's included.
+
+### Tracking numbers
+
+- Paste the courier's list on the phone page, or send it to your own shop bot in Telegram (forwarding works too): one line per parcel, `Tom RR123456785UA`, `Олена — ТТН 20450012345678`, `@anna_k LV987654321UA`.
+- Each line is matched to a customer with an open order by first name (Latin or Cyrillic) or @username. A name two customers share is not guessed: the answer says `Anna: 2 customers have this name - write their @username`. Unknown names and lines without a number are said back too. The shop bot answers with what it added.
+- The "shipped" message then ends with that customer's own number (`Tracking: …` / `Трек-номер: …`); open drafts are written again when numbers come in, and the card says `Tracking for 4 of 5 · none yet: Lena`.
+- Routes: `POST /api/tracking {"text": "…"}` (phone page); the seller's own messages to the shop bot (`server/tracking.ts`).
 
 ### Every day: the questions that come in between ship days
 
@@ -69,32 +83,43 @@ Most of a seller's day is not ship day. It is "is it available?", "how much to G
 ```
 Jonas: "Hi! Is the blue mug still available?"
 Your list: blue mug - 2 left
-Reply via your chat: "Hi Jonas, yes, the blue mug is in stock - 2 left. Shall I keep one for you?"
+You send from your Telegram: "Hi Jonas, yes, the blue mug is in stock - 2 left. Shall I keep one for you?"
 > Send to Jonas   Edit   Later
 ```
 
 - **Answered from her list**: stock ("2 left", "sold out"), price, stock and price in one reply, shipping rates and times, an honest no for places she listed as "no shipping", and "has mine shipped?" from the order list (with the tracking number if the order has one). The card shows the row of her list it used.
-- **Missing fact = her answer, never a guess.** No stock count, no price, a place that is not in her shipping list, no ship date for an open order, a question from someone with no order. The card says what is missing (`Norway is not in your shipping list - answer by voice`) and drafts nothing. She holds the touchpad and says the reply, sees the exact text, then `Send / Say it again / Later`.
-- **Asks again**: a customer who got an update and writes again ("any news?") gets `Anna asks again` / `You told Anna 14:02: "Hi Anna, your blue mug shipped today!"` / `Resend to Anna`. If the order shipped after she was told something else, the card offers the newer answer (`Send update to Tom`). If the question came before the update went out, the card says the update answered it, and `Done` is the first choice.
+- **Missing fact = her answer, never a guess.** No stock count, no price, a place that is not in her shipping list, no ship date for an open order, a question from someone with no order. The card says what is missing (`Norway is not in your shipping list - answer by voice`) and drafts nothing. She taps (or holds) and says the reply, sees the exact text, then `Send / Say it again / Later`.
+- **Asks again**: a customer who got an update and writes again ("any news?") gets `Anna asks again` / `You told Anna 14:02 (Resend sends it again): "Hi Anna, your blue mug shipped today!"` / `Resend to Anna`. If the order shipped after she was told something else, the card offers the newer answer (`Send update to Tom`). If the question came before the update went out, the card says the update answered it, and `Done` is the first choice.
 - **Off-list**: anything else ("can you make a custom mug?", "my mug arrived broken") is an exception card: `Answer by voice / Later / Done, no reply`. A problem report never gets an automatic answer.
 - "Thanks!", "ok", "Дякую", a thumbs up: no card. STOP: no card, and no more updates.
 - Facts change: a sent "blue mugs sold out" updates the stock sheet, and open cards are answered again, so no card still says "2 left".
-- Language: English, Ukrainian or Russian, taken from the customer's own messages.
+
+### Language
+
+- Everything a customer gets follows the customer's language: English, Ukrainian or Russian, taken from their own messages, or set by the seller for that customer (`POST /api/customers/:chatId/lang {"lang": "uk"}`, `null` = from their messages again).
+- That covers every text: answers from her list, the order confirmation with its privacy / STOP line, the shop bot's answer to `/start`, fan-out messages (items by her own Ukrainian / Russian names, `Трек-номер`), and the plain holding reply. `test/language.test.ts` checks that no English word is left inside a Ukrainian or Russian text (links, STOP, currency codes and tracking numbers aside).
+- Shipping times are translated when they are plain numbers (`3-5 days` -> `3–5 днів` / `3–5 дней`); a time written only in English ("about a week") is not drafted into a Ukrainian or Russian reply: the card asks her instead (`Germany: the time is only in English in your list`). `daysUk` / `daysRu` in her shipping list give her own wording.
+- Ukrainian greetings use the vocative where the form is sure (`Добрий день, Олено!`, `Маріє`, `Олю`); for any other name the greeting leaves the name out (`Добрий день!`) rather than get it wrong.
+- Speech-to-text detects the language of each phrase (`auto`) unless the seller sets one (`POST /api/settings {"sttLanguage": "uk"}`, or `STT_LANGUAGE` on the server).
 
 ### One day, cleared from the glasses (`npm run sim-day`)
 
 `fixtures/day4_day.json` is one shop day: 18 customer messages in English, Ukrainian and Russian, in two waves around "batch shipped". The script runs the real app in the simulator against the real server (fake Telegram, local whisper.cpp), and the seller clears everything from the glasses:
 
-- **Morning, 10 messages, 9 cards** ("thank you!" makes none). Four answers from her list go out with one tap each: stock in English and Ukrainian, shipping in Russian, a price in Ukrainian. Two answers are by voice: Norway is not in her shipping list, and a custom-mug request. One order is added and confirmed. One "when will mine ship?" has no ship date yet, so she taps Later. Дмитрий asks about shipping and then about the blue mug before she answers: that is two cards, and neither question is lost.
-- **Midday**: she holds and says "batch shipped". The card shows the 5 paid open orders. She opens the preview, goes back twice to the list (the update stays as a draft row), opens it again and sends.
-- **Afternoon, 8 messages**: three "any news?" / "has mine shipped??" become ask-again cards with Resend. There is one new order, a price that is missing from her list (she answers by voice), and a sold-out answer in Ukrainian. "Спасибо!" and STOP make no card. The question she put off in the morning now says `Your update at 09:18 answered it`, and she taps Done.
+- **Morning, 10 messages, 9 cards** ("thank you!" makes none). Five answers from her list go out after Send, the question "Send to …?" (the first row names no row) and the 5 s window: stock in English, Ukrainian and Russian, shipping in Russian (`3–5 дней`), a price in Ukrainian. Two answers are by voice: Norway is not in her shipping list, and a custom-mug request. Sara says she paid; the seller checks and adds the order as paid, and the confirmation goes out. One "when will mine ship?" has no ship date yet, so she taps Later. Дмитрий asks about shipping and then about the blue mug before she answers: that is two cards, and neither question is lost.
+- **Midday**: she holds and says "batch shipped". The card shows the 5 paid open orders, every name. She opens the preview, goes back twice to the list (the update stays as a draft row), opens it again, swipes through all 5 messages to the summary and sends.
+- **Afternoon, 8 messages**: three "any news?" / "has mine shipped??" become ask-again cards with Resend. There is one new order (not paid yet), a price that is missing from her list (she answers by voice), and a sold-out answer in Ukrainian. "Спасибо!" and STOP make no card. The question she put off in the morning now says `Your update at … answered it`, and she taps Done.
 - **End**: `Nothing waiting`. On the first card the script also walks back one step at a time: Edit, double tap back to the card, the OS menu to Privacy, double tap back to that same card, double tap to the list.
 
-Every sent text is checked against the card it came from. A tap sends the card's own draft. A voice answer sends exactly the text the glasses showed: whisper heard "The espresso cup is €15." and that is what went out. No draft has a number that is not in her facts. Result of the run (`docs/probes/day4-day.json`): 18 messages, 16 cards cleared, 19 messages sent (including the 5 updates), 68 simulator inputs for the whole day (that includes moving the highlight and the back-walk), 84 s of wall time. Voice answers took 5.1-7.6 s each, from tapping "Answer by voice" to sent. That includes speaking the answer in real time (2.2-4.3 s of audio) and speech-to-text.
+Every sent text is checked against the card it came from. Send sends the card's own draft, as shown. A voice answer sends exactly the text the glasses showed: whisper heard "The espresso cup is €15." and that is what went out. No draft has a number that is not in her facts. Result of the run on 23 Nov 2026 after these changes (`docs/probes/day4-day.json`, M4 Mac mini, fake Telegram, whisper.cpp with `auto` language): 18 messages, 16 cards cleared, 19 messages sent (including the 5 updates), 74 simulator inputs for the whole day (it was 68 before the "Send to …?" question and the walk through every fan-out message; it includes moving the highlight and the back-walk), 201 s of wall time (was 84 s: every send now waits out the 5 s cancel window, and results go back to the list by themselves after 2.5 s). A one-tap answer took 5.8-5.9 s from opening the card to sent, 5 s of it the cancel window. Voice answers took 11.6-14.0 s each, from tapping "Answer by voice" to sent: speaking in real time (2.2-4.3 s of audio), speech-to-text, the question, and the 5 s window.
 
 | Morning list | Answer from her list | Not in her list | Voice answer, exact text | Asks again | Answered by the update |
 |---|---|---|---|---|---|
-| ![](docs/probes/day4-01-morning-list.png) | ![](docs/probes/day4-02-answer-stock.png) | ![](docs/probes/day4-06-exception-shipping.png) | ![](docs/probes/day4-07-voice-answer-preview.png) | ![](docs/probes/day4-16-ask_again-status.png) | ![](docs/probes/day4-18-ask_again-status-answered.png) |
+| ![](docs/probes/day4-01-morning-list.png) | ![](docs/probes/day4-07-answer-shipping.png) | ![](docs/probes/day4-08-exception-shipping.png) | ![](docs/probes/day4-09-voice-answer-preview.png) | ![](docs/probes/day4-19-ask_again-status.png) | ![](docs/probes/day4-21-ask_again-status-answered.png) |
+
+| A tap with no row: asks | 5 s to cancel | An order that says "paid" (page 1 of 2) | Every name, preview first | After all messages: Send | Long list: 5 full rows |
+|---|---|---|---|---|---|
+| ![](docs/probes/day4-05-confirm.png) | ![](docs/probes/day4-06-countdown.png) | ![](docs/probes/day4-10-add_order.png) | ![](docs/probes/day4-15-fanout-card.png) | ![](docs/probes/day4-16-fanout-summary.png) | ![](docs/probes/day4-18-afternoon-list.png) |
 
 **No dead ends.** `test/day4-screens.test.ts` walks every screen reachable from the list with every input. From each screen, double tap gets back to the list in at most 3 steps (on the 5 s countdown it cancels first). Every list item does something. Later, Done and Remind me always lead to an action. The walk found these dead ends, now fixed: cards for customers we can't reach, and Remind cards, had only "Later" and could never be closed (now `Done, told from phone`, and her own reply in that chat closes them too). Privacy opened from a card went back to the list instead of the card. Tapping an unreachable person in the preview gave no feedback. The Edit and Say screens ignored a tap. Running the day found one more: a second question from the same customer used to replace the first one on the card.
 
@@ -111,6 +136,7 @@ Every sent text is checked against the card it came from. A tap sends the card's
 - The 60 messages (`fixtures/day4_messages.json`) are one shop week in English, Ukrainian and Russian: stock, price, shipping, order status, ask-again, orders, thanks, STOP, and off-list questions. We labelled them by the product rule before running the matcher. Several are hard on purpose.
 - The first run had three wrong automatic drafts: "Do you have anything in yellow?" was answered with the stock of the green vase from the customer's earlier message; "The tracking link doesn't work" got a resend of "shipped"; "I'll take a look later" became an order card. The fixes are general rules, not phrase patches: an item from an earlier message is used only when the new message points back at it ("is **it** still available?"), problem reports always go to the seller, and "I'll take…" without an item is not an order.
 - The second row is optimistic because the rules were tuned on that set. The held-out row is the honest one. Its misses all make an exception card instead of a draft (the seller answers herself), and none is a wrong automatic draft: "Чи є ще зелені вази?" (a plural form that is not in the catalogue's word list), "Скільки ще чекати?" (how much longer, with no "ship" word), "Спасибо, жду" (an extra card for a thank-you).
+- Re-run on 23 Nov 2026 after the changes in this round (language, paid, tracking): the same numbers on both sets (56/60; held out 17/20, precision 10/10, recall 10/12, 0 wrong automatic drafts, 0 dropped, 0 invented numbers).
 - `npm test` keeps the safety lines at zero on both sets (no wrong automatic draft, nothing dropped, no number in a draft that is not in her facts) and fails if precision or recall falls below 0.95 on the 60.
 
 ### Voice
@@ -118,7 +144,8 @@ Every sent text is checked against the card it came from. A tap sends the card's
 - The G2 microphone gives PCM, 16 kHz, signed 16-bit little-endian, mono, about 100 ms per event. The app numbers the buffers and posts them to `POST /api/voice/:session/pcm?seq=N` in ~300 ms pieces. The server orders them by `seq` and ignores repeats. A phrase is capped at 20 s.
 - Speech-to-text is [whisper.cpp](https://github.com/ggml-org/whisper.cpp) on the shop's own server, behind a `Transcriber` interface (`server/voice/transcriber.ts`). Tests use `FakeTranscriber`. Each phrase goes to whisper with the shop's item and customer names as a prompt.
 - Audio is kept in memory for one phrase and dropped right after speech-to-text. It is never written to the database or sent anywhere.
-- The same hold-to-talk on a reply's Edit screen turns the spoken text into the reply. One tap sends exactly that text.
+- The same hold-to-talk on a reply's Edit screen turns the spoken text into the reply; Send sends exactly that text.
+- Voice works by tap too, not only by long press (the docs call long press an enhancement, and some firmware lets the OS claim it): the last list row `Say an update to everyone` and every voice screen take `tap = start talking`, tap again = done.
 
 Build it (macOS on Apple Silicon, no CMake needed):
 
@@ -180,7 +207,7 @@ curl -X POST http://127.0.0.1:8787/dev/fact -d '{"text":"batch shipped"}'   # sa
 | `CATALOGUE_PATH` | The seller's items, the words customers use for them, and optionally stock, price and the Ukrainian / Russian name (default `data/catalogue.json`; without it, order detection is off) |
 | `SHOP_PATH` | Her shipping list: places, rates and times as she wrote them, and places she does not ship to (default `data/shop.json`; without it, every shipping question goes to her) |
 | `WHISPER_CLI` / `WHISPER_MODEL` | whisper.cpp binary and model (default `vendor/whisper/...`; without them, voice is off) |
-| `STT_LANGUAGE` | Language for speech-to-text: `en` (default), `uk`, `ru`, or `auto` |
+| `STT_LANGUAGE` | Language for speech-to-text: `auto` (default), `en`, `uk` or `ru`; the seller's setting from the phone page (`POST /api/settings`) wins |
 | `WHISPER_THREADS` | CPU threads for whisper (default 4) |
 
 The seller connects the bot in Telegram > Settings > Telegram Business > Chatbots. Telegram dropped the Premium requirement for Business bots in Bot API 10.0.
@@ -205,12 +232,12 @@ The glasses app talks to one origin only. It is set once in `tta.config.json`:
 
 | Step | Time |
 |---|---|
-| Speech-to-text, "batch shipped." (0.7 s of audio), whisper.cpp small q5_1, CPU | 1.23-1.32 s |
-| Release of the touchpad -> fan-out card on the glasses | 1.37 s |
-| Tap Send -> all 8 sent | 5.02 s (5.00 s cancel window + 0.004 s for 8 sends) |
-| Phrase end -> all 8 sent, with no time spent looking at the card | 6.4 s |
+| Speech-to-text, "batch shipped." (0.7 s of audio), whisper.cpp small q5_1, CPU, language `auto` | 1.88-1.96 s (it was 1.23-1.32 s with the language fixed to `en`) |
+| Release of the touchpad -> fan-out card on the glasses | 1.98 s |
+| Last "Send to 8?" tap -> all 8 sent | 5.03 s (5.00 s cancel window + 0.005 s for 8 sends) |
+| Phrase end -> all 8 sent, with no time spent looking at the card | 7.0 s |
 
-The other fixture phrases take 1.0-1.2 s each in whisper (`npm test`, `test/stt.test.ts`). The send time is the fake Bot API, which answers at once. Real Telegram adds one HTTPS round trip per customer, because the sends are sequential. The phone baseline (washing hands and writing 9 chats) is not measured yet.
+Not in these numbers: the swipes through all 9 messages and the "Send to 8?" question, which Send now needs (about 11 more inputs; how long a person takes to read 9 messages was not timed). Conditions: fake Bot API, the voice is a macOS `say` WAV fed to the server route, simulator, M4. The other fixture phrases take 1.0-1.2 s each in whisper with `en` (`npm test`, `test/stt.test.ts`). The send time is the fake Bot API, which answers at once. Real Telegram adds one HTTPS round trip per customer, because the sends are sequential. The phone baseline (washing hands and writing 9 chats) is not measured yet.
 
 ![fan-out card](docs/probes/day3-02-card.png) ![result](docs/probes/day3-08-result-after-restart.png)
 
@@ -224,10 +251,10 @@ The other fixture phrases take 1.0-1.2 s each in whisper (`npm test`, `test/stt.
 ## Data and privacy
 
 - The server stores what the order list needs: the customer's first name, username, Telegram chat id, message text and date, orders, and opt-outs. Data stays in one SQLite file on the shop's own server.
-- The order confirmation tells the customer that the shop keeps messages to track orders, and that `STOP` stops updates.
-- Nothing is sent without a tap on the glasses. The seller can disconnect the bot at any time in Telegram.
+- The order confirmation tells the customer, in their language, that the shop keeps the messages only for the order, and that `STOP` stops updates.
+- Nothing is sent to a customer without a tap on the glasses, after the full text was on screen, and after a 5 s window to cancel. One exception: the shop bot answers a customer's own `/start` with one line (where updates come, and STOP). The seller can disconnect the bot at any time in Telegram.
 - The glasses app talks to one origin only, the shop's server (`backendOrigin` in `tta.config.json`, the `app.json` whitelist, CORS on the server). It contains no API keys.
-- Microphone: used only while the wearer holds the touchpad (on the list, to say an update; on Edit, to say a reply). The audio goes to the shop's own server, is turned into text there by whisper.cpp, and is dropped. It is never stored.
+- Microphone: used only while the wearer talks: holding the touchpad, or between two taps (on the list, to say an update; on Edit, to say a reply). The audio goes to the shop's own server, is turned into text there by whisper.cpp, and is dropped. It is never stored.
 - Secrets come from environment variables. They are never logged and never committed.
 
 ## Limits (honest)
@@ -235,11 +262,14 @@ The other fixture phrases take 1.0-1.2 s each in whisper (`npm test`, `test/stt.
 - Built and tested in the simulator only. We have no G2 hardware, and the simulator does not reproduce BLE timing or the locked-phone lifecycle.
 - Simulator 0.9.5 does not draw the system exit dialog. It receives `shutDownPageContainer` and clears the display (see `docs/probes/PROBES.md`).
 - No real Telegram traffic yet: everything runs against `FakeBotApi` until a bot token and test accounts exist.
+- The backend domain in `tta.config.json` (`https://tellthemall.automate-ai.live`) is configured but not live: it needs DNS, a server and TLS before a store build can reach it.
 - The microphone path is checked up to the server, not from a real G2. The simulator on this Mac has no input device, so `sim-batch` plays the microphone: it posts the fixture WAV (made with macOS `say`) as 100 ms PCM chunks to the same route the app uses. A real voice in a noisy studio will be harder than `say`.
-- Facts are fixed rules in English, with some Ukrainian and Russian. Anything else is refused, not guessed. Speech-to-text runs with `STT_LANGUAGE=en` by default, and the language has to be set per shop.
-- Speech-to-text is CPU-only in our build (no Metal), about 1.2 s per short phrase on an M4.
+- Facts are fixed rules in English, with some Ukrainian and Russian. Anything else is refused, not guessed. Speech-to-text detects the language (`auto`), which is slower than a fixed language and may guess wrong on a very short phrase; only English `say` WAVs were run.
+- Speech-to-text is CPU-only in our build (no Metal), about 1.9 s per short phrase on an M4 with `auto` (1.2 s with a fixed language).
+- The Ukrainian vocative covers only the sure forms (-а, -я, -ія); other names are left out of the greeting.
 - Order detection uses rules: it reads one item per message, no quantities, and only the catalogue's aliases. Every match is a proposal that the seller confirms.
-- Shipping times and prices go out exactly as the seller wrote them in her list. A Russian reply can therefore say "3-5 days" in English, until she writes that row in Russian.
+- Prices go out exactly as the seller wrote them. Shipping times are translated only when they are plain numbers of days; anything else needs her own `daysUk` / `daysRu`, or the card asks her.
+- Tracking numbers are matched by first name or @username only; a courier list with surnames only is not matched (it is said back).
 - Daily questions use rules too. A word form that is not in the catalogue's list ("зелені вази") or a question without the usual words ("how much longer?") becomes a card for the seller, not a draft. Matching was measured on our own hand-labelled messages, not on a real shop's chats.
 - Emoji are removed from the glasses text because the firmware font has none. The messages that go out are unchanged.
 - No real seller has used it yet.

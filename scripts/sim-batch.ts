@@ -4,8 +4,9 @@
 // to the same /api/voice route the app uses. Everything else is the real app and server,
 // with local whisper.cpp for speech-to-text and the fake Bot API for Telegram.
 //
-//  1. say "batch shipped" -> card with 9 names -> Send -> double tap inside 5 s -> nothing sent
-//  2. say it again -> swipe preview of all 9 -> Send -> the simulator is killed in the cancel
+//  1. say "batch shipped" -> card with 9 names -> see all 9 messages -> Send (asks first) ->
+//     double tap inside 5 s -> nothing sent
+//  2. say it again -> swipe preview of all 9 -> summary -> Send -> the simulator is killed in the cancel
 //     window (WebView gone) -> the server still sends all 8 reachable customers their own text,
 //     Lena is listed as Not sent -> simulator restarts and shows the result
 // Exit 0 = all green. Screenshots in docs/probes/, numbers in docs/probes/day3-measured.json.
@@ -61,6 +62,24 @@ async function speak(wav: string): Promise<{ releasedAt: number; seconds: number
 
 const fanoutNow = (id: number): Fanout => be.server.fanouts.get(id)!
 
+/** On the fan-out card: see all n messages, then Send on the summary (a first-row tap asks first). */
+async function seeAllThenSend(n: number): Promise<number> {
+  let m = L.lastId()
+  await L.tapThrough(/screen=preview/) // "See all n messages" (after the card's pages, if any)
+  for (let i = 1; i <= n; i++) {
+    m = L.lastId()
+    await L.input('down')
+    await L.waitLog(/screen=preview .*idx=\d+/, 4000, m)
+    await L.sleep(200)
+  }
+  m = L.lastId()
+  await L.input('click')
+  await L.waitLog(/confirm/, 4000, m)
+  m = L.lastId()
+  await L.input('click')
+  return m
+}
+
 try {
   const catalogue = loadCatalogue(`${L.ROOT}fixtures/catalogue.demo.json`)
   let transcriber: Transcriber
@@ -85,11 +104,11 @@ try {
   const f1 = fanoutNow(fanoutId1)
   await L.sleep(700)
   await shot('day3-02-card.png')
-  check('voice "batch shipped" -> card with 9 names', f1.recipients.length === 9 && f1.headline === '9 orders -> SHIPPED', `${f1.headline} · ${f1.split} · heard "${f1.heard}"`)
-  check('split on the card is 6 bot · 2 chat · 1 phone', f1.split === 'Send 9: 6 bot · 2 chat · 1 phone', f1.split)
+  check('voice "batch shipped" -> card with 9 names', f1.recipients.length === 9 && f1.headline === 'Shipped today: 9 paid orders', `${f1.headline} · ${f1.split} · heard "${f1.heard}"`)
+  check('who gets it how, in words', f1.split === '2 from your Telegram, 6 from your shop bot, 1 you tell from your phone', f1.split)
 
-  let m = L.lastId()
-  await L.input('click') // first row: Send to 8
+  // Send only after every message was on screen: see all 9, then Send on the summary.
+  let m = await seeAllThenSend(9)
   await L.waitLog(/fanout send id=\d+ ok=true/, 5000, m)
   await L.sleep(900)
   await shot('day3-03-countdown.png')
@@ -114,29 +133,28 @@ try {
   await L.sleep(600)
 
   m = L.lastId()
-  await L.input('down') // highlight "Preview all 9" (the firmware moves it; no event)
-  await L.sleep(300)
-  await L.input('click')
-  await L.waitLog('screen=preview', 5000, m)
+  await L.tapThrough(/screen=preview/) // first row: "See all 9 messages"
   await L.sleep(600)
   await shot('day3-05-preview-1.png')
   const pages = new Set<string>(['0'])
-  for (let i = 1; i < 9; i++) {
+  for (let i = 1; i <= 9; i++) {
     m = L.lastId()
     await L.input('down')
     const e = await L.waitLog(/screen=preview .*idx=\d+/, 4000, m)
     pages.add(/idx=(\d+)/.exec(e.message)![1])
-    await L.sleep(250)
+    await L.sleep(300)
     if (i === 8) await shot('day3-06-preview-9-lena.png')
   }
-  check('swipe preview reaches all 9 messages', pages.size === 9, `pages ${[...pages].join(',')}`)
+  await L.sleep(300)
+  await shot('day3-06b-summary.png')
+  check('swipe preview reaches all 9 messages and the summary', pages.size === 10, `pages ${[...pages].join(',')}`)
   m = L.lastId()
-  await L.input('double_click')
-  await L.waitLog(/screen=fanout fanout=/, 4000, m)
-  await L.sleep(600)
-
+  await L.input('click') // "Send to 8" is the first row: the tap names no row, so it asks
+  await L.waitLog(/screen=preview .*confirm/, 4000, m)
+  await L.sleep(400)
+  await shot('day3-06c-confirm.png')
   m = L.lastId()
-  await L.input('click') // Send to 8 (the list rebuilt, highlight back on row 1)
+  await L.input('click')
   const tapAt = Date.now()
   await L.waitLog(/fanout send id=\d+ ok=true/, 5000, m)
   await L.sleep(1500)
@@ -161,7 +179,9 @@ try {
   })
   check('chat customers via the business connection, the rest via the shop bot', viaOk)
   const lena = f.recipients.find((r) => r.name === 'Lena')
-  check('Lena is listed as Not sent with the reason', lena?.status === 'not_sent' && lena.note === 'quiet 24 h+, not on shop bot', `${lena?.status}: ${lena?.note}`)
+  check('Lena is listed as Not sent with the reason', lena?.status === 'not_sent' && /can't message from here/.test(lena.note), `${lena?.status}: ${lena?.note}`)
+  const remind = be.db.prepare(`SELECT draft FROM cards WHERE kind = 'remind' AND chat_id = ? AND status = 'pending'`).get(lena?.chatId ?? 0) as { draft: string } | undefined
+  check('Lena is not counted as told: a "tell from your phone" card with her exact text is waiting', remind?.draft === lena?.text, remind?.draft ?? 'none')
   const open = (be.db.prepare(`SELECT COUNT(*) AS n FROM orders WHERE status = 'open'`).get() as { n: number }).n
   check('order list updated: 9 shipped, 0 open', open === 0, `${open} open`)
 

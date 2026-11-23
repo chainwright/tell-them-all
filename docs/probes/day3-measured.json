@@ -1,5 +1,5 @@
 {
- "date": "2026-11-23T14:50:58.357Z",
+ "date": "2026-11-23T20:29:10.351Z",
  "stt": "whisper.cpp v1.9.5, ggml-small-q5_1, 4 threads, CPU",
  "phraseSeconds": 0.71,
  "heard": [
@@ -7,18 +7,18 @@
   "batch shipped."
  ],
  "sttMs": [
-  1319,
-  1232
+  1882,
+  1962
  ],
  "releaseToCardMs": [
-  1372,
-  1374
+  1986,
+  1981
  ],
- "sendTapToAllSentMs": 5024,
- "serverAcceptToLastSentMs": 5004,
+ "sendTapToAllSentMs": 5029,
+ "serverAcceptToLastSentMs": 5005,
  "cancelWindowMs": 5000,
- "sendPhaseMs": 4,
- "machinePhraseToAllSentMs": 6398,
+ "sendPhaseMs": 5,
+ "machinePhraseToAllSentMs": 7010,
  "recipients": {
   "total": 9,
   "sent": 8,

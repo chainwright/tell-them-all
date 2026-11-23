@@ -80,7 +80,7 @@ test('fan-out card: heard, what it means, every name, who is told how, in words'
   assert.match(t, /^Heard: "batch shipped\."/)
   assert.match(t, /Shipped today: 5 paid orders/)
   assert.match(t.replace(/\n/g, ' '), /To: Anna, Олена, Tom, Sara/)
-  assert.match(t.replace(/\n/g, ' '), /Not sent: Lena - can't message from here/)
+  assert.match(t.replace(/\n/g, ' '), /Not sent: Lena - you tell from your phone/)
   for (const re of JARGON) assert.doesNotMatch(t, re)
   assert.equal(fanoutLabel(batch), 'Not sent yet · Shipped today: 5 paid orders')
 })

@@ -351,7 +351,8 @@ export class FanoutService {
       const has = this.db.prepare(`SELECT 1 FROM orders WHERE chat_id = ? AND status = 'open' AND tracking IS NOT NULL`)
       const bought = recipients.filter((r) => r.why === 'bought')
       const missing = bought.filter((r) => !has.get(r.chatId))
-      f.tracking = `Tracking for ${bought.length - missing.length} of ${bought.length}${missing.length ? ` · none yet: ${missing.map((r) => r.name).join(', ')}` : ''}`
+      const names = missing.length && missing.length <= 3 ? ` · none yet: ${missing.map((r) => r.name).join(', ')}` : ''
+      f.tracking = `Tracking for ${bought.length - missing.length} of ${bought.length}${names}`
     }
     if (row.status === 'scheduled' && row.send_at) f.msLeft = Math.max(0, row.send_at - this.now())
     if (row.status === 'sent' && row.accepted_at && row.finished_at) f.sendMs = row.finished_at - row.accepted_at

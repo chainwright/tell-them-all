@@ -107,7 +107,7 @@
    "text": "I'll take the green vase, paid just now",
    "expect": "order",
    "wave": 1,
-   "do": "add_order"
+   "do": "add_order_paid"
   },
   {
    "chat": 8303,
