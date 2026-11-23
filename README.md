@@ -142,10 +142,10 @@ Requirements: Node.js 22.18+ (it runs the TypeScript server directly) and macOS,
 npm ci --ignore-scripts     # no package needs an install script (see "Dependencies")
 npm test                    # unit + HTTP tests, fake Telegram
 npm run sim-check           # boots the simulator headless and checks the app end to end
-npm run sim-orders          # day 2: fixture week -> add-order card -> one tap -> order + confirmation
-npm run sim-batch           # day 3: voice "batch shipped" -> 9 customers -> preview -> Send / cancel (needs whisper.cpp, or --fake-stt)
-npm run measure             # day 4: hand-labelled messages -> matching precision / recall (docs/probes/day4-matching.json)
-npm run sim-day             # day 4: one shop day, 18 messages, cleared from the glasses (needs whisper.cpp, or --fake-stt)
+npm run sim-orders          # orders: fixture week -> add-order card -> one tap -> order + confirmation
+npm run sim-batch           # one-to-many: voice "batch shipped" -> 9 customers -> preview -> Send / cancel (needs whisper.cpp, or --fake-stt)
+npm run measure             # matching: hand-labelled messages -> matching precision / recall (docs/probes/day4-matching.json)
+npm run sim-day             # one shop day, 18 messages, cleared from the glasses (needs whisper.cpp, or --fake-stt)
 npm run probes              # platform probes, results in docs/probes/PROBES.md
 npm run demo                # everything local with the simulator window, fake Telegram, no credentials
 ```
@@ -195,13 +195,16 @@ The seller connects the bot in Telegram > Settings > Telegram Business > Chatbot
 | Tap Send -> all 8 sent | 5.02 s (5.00 s cancel window + 0.004 s for 8 sends) |
 | Phrase end -> all 8 sent, with no time spent looking at the card | 6.4 s |
 
-The other fixture phrases take 1.0-1.2 s each in whisper (`npm test`, `test/stt.test.ts`). The send time is the fake Bot API, which answers at once. Real Telegram adds one HTTPS round trip per customer, because the sends are sequential. The phone baseline (washing hands and writing 9 chats) is not measured yet: that is day 5.
+The other fixture phrases take 1.0-1.2 s each in whisper (`npm test`, `test/stt.test.ts`). The send time is the fake Bot API, which answers at once. Real Telegram adds one HTTPS round trip per customer, because the sends are sequential. The phone baseline (washing hands and writing 9 chats) is not measured yet.
 
 ![fan-out card](docs/probes/day3-02-card.png) ![result](docs/probes/day3-08-result-after-restart.png)
 
-## What existed before 23 Nov 2026
+## How this was built
 
-No code. Before the build window we had only plans and research: the idea write-up, user notes, a reading of the Even Hub docs, and one throwaway check that Cyrillic renders in simulator 0.9.5. Everything in this repository was written from 23 Nov 2026 on. Open-source dependencies are listed below.
+- **Before 23 Nov 2026 (no code).** Research and plans only, kept outside this repository: a reading of the contest rules and the Even Hub docs (18 Nov), SDK notes (18-19 Nov), a trend brief and a demand-research note (18-19 Nov), the idea write-up and four rounds of idea reviews (18-19 Nov), user notes ("who is the seller, what hurts", 19 Nov), a build plan (19 Nov), and one screenshot from simulator 0.9.5 that checked Cyrillic renders (18 Nov). None of these files is code, and none of them is in this repository.
+- **From 23 Nov 2026.** All code, tests, fixtures, scripts and screenshots in this repository were written from 23 Nov 2026 on, in this repository. The commit history is the record: `git log --format='%h %ad %s' --date=iso`.
+- The first twelve commits (68c2205 to b206f09) landed between 14:21 and 15:21 UTC on 23 Nov. Several of their messages say "Day 2", "Day 3" or "day4": those were stages of the build plan, not calendar days. Later commits use plain subjects. History is not rewritten.
+- Open-source dependencies are listed under "Dependencies".
 
 ## Data and privacy
 

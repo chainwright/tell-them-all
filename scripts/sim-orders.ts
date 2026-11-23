@@ -1,4 +1,4 @@
-// Day 2 check in the simulator: the week of fixture chats -> add-order card on the glasses
+// Orders check in the simulator: the week of fixture chats -> add-order card on the glasses
 // -> one tap adds the order and sends the confirmation (fake Bot API). Exit 0 = green.
 import * as L from './simlib.ts'
 import { loadCatalogue, makeOrderDetector } from '../server/orders.ts'

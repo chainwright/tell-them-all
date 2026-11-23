@@ -1,4 +1,4 @@
-// Day 4 check in the simulator: one realistic shop day, cleared from the glasses.
+// One shop day in the simulator, cleared from the glasses.
 // fixtures/day4_day.json: 18 customer messages (English, Ukrainian, Russian) in two waves.
 //  morning   10 messages arrive -> she clears every card from the glasses: Send answers drafted
 //            from her list, answers by voice what is not in the list, adds an order, puts one

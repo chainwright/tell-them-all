@@ -22,7 +22,7 @@ This page records only what the simulator showed. Hardware may differ, and nothi
 | Long lists | With 7 cards under the header line, the list showed 5 full rows and cut the 6th at the bottom edge. The header line counts what is waiting. Scrolling to the hidden rows was not checked. | `day4-15-afternoon-list.png` |
 
 Other notes:
-- Mic, day 3: still no input device, so `sim-batch` opens the app with `?mic=feed`. The app opens the voice session as usual and ignores the failed `audioControl(true)`, and the script posts the PCM for it. The server path is the one the glasses use. The part from the G2 mic to `audioEvent` is not tested.
+- Mic: still no input device, so `sim-batch` opens the app with `?mic=feed`. The app opens the voice session as usual and ignores the failed `audioControl(true)`, and the script posts the PCM for it. The server path is the one the glasses use. The part from the G2 mic to `audioEvent` is not tested.
 - Emoji: a customer's "paid ✅" drew ✅ as an empty box (not dropped, as the docs say for unknown glyphs). The app now strips emoji from glasses text (`day2-02-add-order-card.png` is after the fix).
 - The first frame is our own "Connecting to your shop server…" page, then the list once the server answers. The display is never black.
 - Line height is about 27 px and the font is proportional. The card text, the draft and our 3-item action list fit on one screen.

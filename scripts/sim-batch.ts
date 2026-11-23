@@ -1,4 +1,4 @@
-// Day 3 check in the simulator: the seller holds the touchpad and says "batch shipped".
+// One-to-many check in the simulator: the seller holds the touchpad and says "batch shipped".
 // The simulator on this Mac has no microphone, so this script plays the glasses' mic: it
 // posts the fixture WAV to the server as 100 ms PCM chunks (16 kHz S16LE mono), in real time,
 // to the same /api/voice route the app uses. Everything else is the real app and server,
