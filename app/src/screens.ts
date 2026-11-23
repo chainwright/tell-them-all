@@ -72,8 +72,13 @@ export const PRIVACY_TEXT = [
   'double tap = back',
 ].join('\n')
 
+/** The firmware font has no emoji; the simulator draws them as empty boxes. Drop them. */
+export function displaySafe(s: string): string {
+  return s.replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}\u{1F3FB}-\u{1F3FF}]/gu, '')
+}
+
 export function cut(s: string, n: number): string {
-  const one = s.replace(/\s+/g, ' ').trim()
+  const one = displaySafe(s).replace(/\s+/g, ' ').trim()
   return one.length <= n ? one : one.slice(0, n - 1).trimEnd() + '…'
 }
 
@@ -82,7 +87,7 @@ export const LIST_ITEM_BYTES = 63
 const enc = new TextEncoder()
 
 export function cutBytes(s: string, maxBytes = LIST_ITEM_BYTES): string {
-  const one = s.replace(/\s+/g, ' ').trim()
+  const one = displaySafe(s).replace(/\s+/g, ' ').trim()
   if (enc.encode(one).length <= maxBytes) return one
   const budget = maxBytes - enc.encode('…').length
   let out = ''
@@ -99,7 +104,12 @@ export function cutBytes(s: string, maxBytes = LIST_ITEM_BYTES): string {
 type CardChoice = CardAction | 'edit'
 
 export function cardChoices(card: Card): Array<{ label: string; choice: CardChoice }> {
-  if (card.channel === 'phone') return [{ label: 'Later', choice: 'later' }]
+  if (card.channel === 'phone') {
+    // Can't message them from here, but the order can still go on the list.
+    return card.kind === 'add_order'
+      ? [{ label: 'Add order, no message', choice: 'add_order' }, { label: 'Later', choice: 'later' }]
+      : [{ label: 'Later', choice: 'later' }]
+  }
   const first: CardChoice = card.kind === 'add_order' ? 'add_order' : 'send'
   const firstLabel = card.kind === 'add_order' ? `Add order + tell ${card.customer}` : `Send to ${card.customer}`
   return [
@@ -242,9 +252,9 @@ export function view(state: State): View {
       const card = find(state, s.cardId)
       if (!card) return view({ ...state, screen: { name: 'inbox' } })
       const lines = [`${card.customer}: "${cut(card.quote, 120)}"`]
-      if (card.kind === 'add_order') lines.push(`Add to orders: ${card.item ?? '?'}`)
+      if (card.kind === 'add_order') lines.push(`Add to orders: ${card.item ?? '?'}${card.paid ? ' · paid' : ' · not paid yet'}`)
       if (card.channel === 'phone') {
-        lines.push(`Can't send from here: ${card.channelNote}.`, 'Reply from your phone.')
+        lines.push(`Can't message from here: ${card.channelNote}.`, 'Reply from your phone.')
       } else {
         lines.push(`Reply via ${card.channel === 'chat' ? 'your chat' : 'shop bot'}: "${cut(card.draft, 150)}"`)
       }

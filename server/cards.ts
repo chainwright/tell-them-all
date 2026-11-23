@@ -10,6 +10,7 @@ interface CardRow {
   quote: string
   draft: string
   item: string | null
+  paid: number
   status: CardStatus
   created_at: number
   first_name: string
@@ -27,12 +28,13 @@ function toCard(db: Db, row: CardRow, nowS: number): Card {
     channel: reach.channel,
     channelNote: reach.note,
     item: row.item ?? undefined,
+    paid: row.kind === 'add_order' ? row.paid === 1 : undefined,
     status: row.status,
     createdAt: row.created_at,
   }
 }
 
-const CARD_SELECT = `SELECT k.id, k.kind, k.chat_id, k.quote, k.draft, k.item, k.status, k.created_at, c.first_name
+const CARD_SELECT = `SELECT k.id, k.kind, k.chat_id, k.quote, k.draft, k.item, k.paid, k.status, k.created_at, c.first_name
                        FROM cards k JOIN chats c ON c.chat_id = k.chat_id`
 
 /** Waiting cards: pending oldest first, then the ones put off with Later. */
@@ -92,10 +94,16 @@ async function apply(db: Db, bot: BotApi, card: Card, req: ActionRequest, nowS: 
       `INSERT INTO orders (chat_id, item, paid, source_message_id, created_at, updated_at)
        SELECT chat_id, item, paid, message_id, ?, ? FROM cards WHERE id = ?`,
     ).run(nowS, nowS, card.id)
+    // A customer who said STOP gets no automated confirmation.
+    const stopped = db.prepare(`SELECT 1 FROM optouts WHERE chat_id = ?`).get(card.chatId)
+    if (stopped) {
+      db.prepare(`UPDATE cards SET status = 'done', updated_at = ? WHERE id = ?`).run(nowS, card.id)
+      return { ok: true, message: `Order added · ${card.customer} said STOP, not messaged`, card: getCard(db, card.id, nowS) }
+    }
     // The confirmation (with the deep link, privacy line and STOP) goes out with the same tap.
     const sent = await send(db, bot, card, req.text ?? card.draft, nowS)
-    const message = sent.ok ? `Order added · ${sent.message}` : `Order added · not sent: ${sent.message}`
-    return { ok: true, message, card: getCard(db, card.id, nowS) }
+    if (!sent.ok) db.prepare(`UPDATE cards SET status = 'done', updated_at = ? WHERE id = ?`).run(nowS, card.id)
+    return { ok: true, message: `Order added · ${sent.message}`, card: getCard(db, card.id, nowS) }
   }
 
   if (req.action === 'send') {

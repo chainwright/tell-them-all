@@ -6,6 +6,7 @@ import { FakeBotApi } from './telegram/botApi.ts'
 import type { TgUpdate } from './telegram/types.ts'
 import { handleUpdate, type IngestOptions } from './ingest.ts'
 import { actOnCard, listInbox, shopConnected } from './cards.ts'
+import { listOrders } from './orders.ts'
 import type { ActionRequest, CardAction, InboxResponse } from '../shared/types.ts'
 
 export interface ServerOptions {
@@ -100,9 +101,6 @@ export function createAppServer(opts: ServerOptions): Server {
       if (path === '/dev/sent' && req.method === 'GET') {
         return send(res, 200, { sent: opts.bot instanceof FakeBotApi ? opts.bot.sent : [] })
       }
-      if (path === '/dev/orders' && req.method === 'GET') {
-        return send(res, 200, { orders: opts.db.prepare(`SELECT * FROM orders ORDER BY id`).all() })
-      }
     }
 
     if (path.startsWith('/api/')) {
@@ -114,6 +112,7 @@ export function createAppServer(opts: ServerOptions): Server {
         const body: InboxResponse = { shopConnected: shopConnected(opts.db), cards: listInbox(opts.db) }
         return send(res, 200, body)
       }
+      if (path === '/api/orders' && req.method === 'GET') return send(res, 200, listOrders(opts.db))
       const m = /^\/api\/cards\/(\d+)\/action$/.exec(path)
       if (m && req.method === 'POST') {
         const body = (await readJson(req)) as Partial<ActionRequest>

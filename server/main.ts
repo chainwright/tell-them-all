@@ -1,6 +1,8 @@
+import { existsSync } from 'node:fs'
 import { openDb } from './db.ts'
 import { createAppServer } from './http.ts'
 import { FakeBotApi, HttpBotApi, type BotApi } from './telegram/botApi.ts'
+import { loadCatalogue, makeOrderDetector } from './orders.ts'
 
 // Configuration comes only from the environment. Nothing here is ever printed.
 const env = process.env
@@ -19,6 +21,10 @@ if (!fake && !env.APP_KEY) {
 }
 
 const bot: BotApi = fake ? new FakeBotApi() : new HttpBotApi(token)
+// The seller's own product list with the words customers use for each item.
+const cataloguePath = env.CATALOGUE_PATH ?? (fake ? 'fixtures/catalogue.demo.json' : 'data/catalogue.json')
+const catalogue = existsSync(cataloguePath) ? loadCatalogue(cataloguePath) : []
+if (!catalogue.length) console.warn(`[server] no catalogue at ${cataloguePath}: order detection is off`)
 const db = openDb(env.DB_PATH ?? (fake ? ':memory:' : 'data/tell-them-all.sqlite'))
 
 const server = createAppServer({
@@ -27,7 +33,7 @@ const server = createAppServer({
   webhookSecret: env.WEBHOOK_SECRET,
   appKey: env.APP_KEY,
   allowedOrigins: (env.ALLOWED_ORIGINS ?? 'http://127.0.0.1:5173,http://localhost:5173').split(',').map((s) => s.trim()),
-  ingest: { botUsername: env.BOT_USERNAME ?? 'your_shop_bot' },
+  ingest: { detectOrder: makeOrderDetector(catalogue), botUsername: env.BOT_USERNAME ?? 'your_shop_bot' },
   devRoutes: fake,
   log: (line) => console.log(`[server] ${line}`),
 })

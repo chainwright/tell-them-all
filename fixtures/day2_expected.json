@@ -1,0 +1,46 @@
+{
+ "about": "Order list expected after every add-order card from day2_orders.json is accepted.",
+ "orders": [
+  {
+   "chatId": 7101,
+   "customer": "Anna",
+   "item": "blue mug",
+   "paid": true
+  },
+  {
+   "chatId": 7103,
+   "customer": "Priya",
+   "item": "speckled bowl",
+   "paid": false
+  },
+  {
+   "chatId": 7104,
+   "customer": "Lena",
+   "item": "espresso cup",
+   "paid": true
+  },
+  {
+   "chatId": 7105,
+   "customer": "Олег",
+   "item": "green vase",
+   "paid": true
+  },
+  {
+   "chatId": 7106,
+   "customer": "Марія",
+   "item": "blue mug",
+   "paid": false
+  },
+  {
+   "chatId": 7108,
+   "customer": "Sara",
+   "item": "speckled bowl",
+   "paid": true
+  }
+ ],
+ "replyCards": [
+  "Jonas",
+  "Tom",
+  "Ben"
+ ]
+}

@@ -1,0 +1,6 @@
+[
+  { "name": "blue mug", "aliases": ["blue mug", "blue mugs", "синя чашка", "синю чашку", "синяя кружка", "синюю кружку"] },
+  { "name": "green vase", "aliases": ["green vase", "зеленая ваза", "зеленую вазу", "зелена ваза", "зелену вазу"] },
+  { "name": "speckled bowl", "aliases": ["speckled bowl", "крапчаста миска", "крапчасту миску"] },
+  { "name": "espresso cup", "aliases": ["espresso cup", "espresso cups"] }
+]

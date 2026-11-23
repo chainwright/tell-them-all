@@ -22,6 +22,8 @@ export interface Card {
   channelNote: string
   /** For add_order cards: the item we think was ordered. */
   item?: string
+  /** For add_order cards: the customer said they paid. */
+  paid?: boolean
   status: CardStatus
   createdAt: number
 }

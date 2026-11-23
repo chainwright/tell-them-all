@@ -34,6 +34,14 @@ Telegram (customers) ──> shop's Business bot ──> Tell-them-all server (N
 
 A customer who replies `STOP` gets no automated updates on any channel. A direct reply to their own question is still allowed.
 
+### Orders from the chats
+
+The seller's own Telegram chats are the order list. There is no order form and no sign-up.
+- `server/orders.ts` uses fixed rules, no LLM. It looks for "I'll take …", "I'd like to order …", "беру / візьму …" and payments ("paid", "оплатил(а)", "оплатила", "переказала", including a payment-screenshot caption), and matches the item against the seller's catalogue (`fixtures/catalogue.demo.json`: names plus the words customers use).
+- These are not orders: questions ("is the blue mug available?"), promises ("will pay tomorrow", "оплачу завтра", "haven't paid yet"), and "take" with no product ("I'll take a nap").
+- Each match becomes one add-order card: `Anna: "paid"` / `Add to orders: blue mug · paid` / `Add order + tell Anna`. One tap puts the order on the list and sends the confirmation, which carries a "get updates" link to the shop bot, the privacy line and STOP. If Anna said "paid" after "I'll take…", her card is updated, not duplicated.
+- `GET /api/orders` returns the open orders with each customer's channel and the split line for a fan-out: `Send 6: 1 bot · 4 chat · 1 phone`.
+
 ## Setup
 
 Requirements: Node.js 22.18+ (it runs the TypeScript server directly) and macOS, Linux or Windows for the simulator.
@@ -42,6 +50,9 @@ Requirements: Node.js 22.18+ (it runs the TypeScript server directly) and macOS,
 npm ci --ignore-scripts     # no package needs an install script (see "Dependencies")
 npm test                    # unit + HTTP tests, fake Telegram
 npm run sim-check           # boots the simulator headless and checks the app end to end
+npm run sim-orders          # day 2: fixture week -> add-order card -> one tap -> order + confirmation
+npm run probes              # platform probes, results in docs/probes/PROBES.md
+npm run demo                # everything local with the simulator window, fake Telegram, no credentials
 ```
 
 Run it yourself:
@@ -69,6 +80,7 @@ curl http://127.0.0.1:8787/dev/sent       # what the fake Bot API "sent"
 | `BOT_USERNAME` | Shop bot username, for the "get updates" link |
 | `ALLOWED_ORIGINS` | CORS origins of the glasses app, comma separated |
 | `DB_PATH` | SQLite file (default `data/tell-them-all.sqlite`) |
+| `CATALOGUE_PATH` | The seller's items and their aliases (default `data/catalogue.json`; without it, order detection is off) |
 
 The seller connects the bot in Telegram > Settings > Telegram Business > Chatbots. Telegram dropped the Premium requirement for Business bots in Bot API 10.0. The server's HTTPS origin goes into `app/app.json` (network whitelist).
 
@@ -91,6 +103,8 @@ No code. Before the build window we had only plans and research: the idea write-
 - Simulator 0.9.5 does not draw the system exit dialog. It receives `shutDownPageContainer` and clears the display (see `docs/probes/PROBES.md`).
 - No real Telegram traffic yet: everything runs against `FakeBotApi` until a bot token and test accounts exist.
 - Voice to text is not wired in yet. The Edit screen captures microphone audio but leaves the reply text unchanged.
+- Order detection uses rules: it reads one item per message, no quantities, and only the catalogue's aliases. Every match is a proposal that the seller confirms.
+- Emoji are removed from the glasses text because the firmware font has none. The messages that go out are unchanged.
 - No real seller has used it yet.
 
 ## Dependencies

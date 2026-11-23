@@ -1,0 +1,328 @@
+{
+ "about": "Day 2: a week of shop chats. Dates <= 0 are seconds relative to load time. Names and ids are made up.",
+ "updates": [
+  {
+   "update_id": 100,
+   "business_connection": {
+    "id": "bc-demo-shop",
+    "user": {
+     "id": 5000001,
+     "first_name": "Olena",
+     "username": "olena_ceramics_demo"
+    },
+    "user_chat_id": 5000001,
+    "date": -259200,
+    "rights": {
+     "can_reply": true
+    },
+    "is_enabled": true
+   }
+  },
+  {
+   "update_id": 101,
+   "business_message": {
+    "business_connection_id": "bc-demo-shop",
+    "message_id": 500,
+    "date": -7200,
+    "chat": {
+     "id": 7101,
+     "type": "private",
+     "first_name": "Anna"
+    },
+    "from": {
+     "id": 7101,
+     "first_name": "Anna"
+    },
+    "text": "Hi! Is the blue mug still available?"
+   }
+  },
+  {
+   "update_id": 102,
+   "business_message": {
+    "business_connection_id": "bc-demo-shop",
+    "message_id": 501,
+    "date": -7000,
+    "chat": {
+     "id": 7101,
+     "type": "private",
+     "first_name": "Anna"
+    },
+    "from": {
+     "id": 7101,
+     "first_name": "Anna"
+    },
+    "text": "Great, I'll take the blue mug"
+   }
+  },
+  {
+   "update_id": 103,
+   "business_message": {
+    "business_connection_id": "bc-demo-shop",
+    "message_id": 502,
+    "date": -6900,
+    "chat": {
+     "id": 7101,
+     "type": "private",
+     "first_name": "Anna"
+    },
+    "from": {
+     "id": 7101,
+     "first_name": "Anna"
+    },
+    "text": "paid ✅"
+   }
+  },
+  {
+   "update_id": 104,
+   "business_message": {
+    "business_connection_id": "bc-demo-shop",
+    "message_id": 503,
+    "date": -6800,
+    "chat": {
+     "id": 7101,
+     "type": "private",
+     "first_name": "Anna"
+    },
+    "from": {
+     "id": 5000001,
+     "first_name": "Olena"
+    },
+    "text": "Thank you!"
+   }
+  },
+  {
+   "update_id": 105,
+   "business_message": {
+    "business_connection_id": "bc-demo-shop",
+    "message_id": 504,
+    "date": -5000,
+    "chat": {
+     "id": 7102,
+     "type": "private",
+     "first_name": "Jonas"
+    },
+    "from": {
+     "id": 7102,
+     "first_name": "Jonas"
+    },
+    "text": "How much is shipping to Norway for the green vase?"
+   }
+  },
+  {
+   "update_id": 106,
+   "business_message": {
+    "business_connection_id": "bc-demo-shop",
+    "message_id": 505,
+    "date": -4000,
+    "chat": {
+     "id": 7103,
+     "type": "private",
+     "first_name": "Priya"
+    },
+    "from": {
+     "id": 7103,
+     "first_name": "Priya"
+    },
+    "text": "I'd like to order the speckled bowl"
+   }
+  },
+  {
+   "update_id": 107,
+   "business_message": {
+    "business_connection_id": "bc-demo-shop",
+    "message_id": 505,
+    "date": -4000,
+    "chat": {
+     "id": 7103,
+     "type": "private",
+     "first_name": "Priya"
+    },
+    "from": {
+     "id": 7103,
+     "first_name": "Priya"
+    },
+    "text": "I'd like to order the speckled bowl"
+   }
+  },
+  {
+   "update_id": 108,
+   "business_message": {
+    "business_connection_id": "bc-demo-shop",
+    "message_id": 506,
+    "date": -108000,
+    "chat": {
+     "id": 7104,
+     "type": "private",
+     "first_name": "Lena"
+    },
+    "from": {
+     "id": 7104,
+     "first_name": "Lena"
+    },
+    "text": "I'll take two espresso cups"
+   }
+  },
+  {
+   "update_id": 109,
+   "business_message": {
+    "business_connection_id": "bc-demo-shop",
+    "message_id": 507,
+    "date": -104400,
+    "chat": {
+     "id": 7104,
+     "type": "private",
+     "first_name": "Lena"
+    },
+    "from": {
+     "id": 7104,
+     "first_name": "Lena"
+    },
+    "caption": "paid"
+   }
+  },
+  {
+   "update_id": 110,
+   "business_message": {
+    "business_connection_id": "bc-demo-shop",
+    "message_id": 508,
+    "date": -3000,
+    "chat": {
+     "id": 7105,
+     "type": "private",
+     "first_name": "Олег"
+    },
+    "from": {
+     "id": 7105,
+     "first_name": "Олег"
+    },
+    "text": "Здравствуйте, беру зелёную вазу"
+   }
+  },
+  {
+   "update_id": 111,
+   "business_message": {
+    "business_connection_id": "bc-demo-shop",
+    "message_id": 509,
+    "date": -2900,
+    "chat": {
+     "id": 7105,
+     "type": "private",
+     "first_name": "Олег"
+    },
+    "from": {
+     "id": 7105,
+     "first_name": "Олег"
+    },
+    "text": "Оплатил, спасибо!"
+   }
+  },
+  {
+   "update_id": 112,
+   "business_message": {
+    "business_connection_id": "bc-demo-shop",
+    "message_id": 510,
+    "date": -2000,
+    "chat": {
+     "id": 7106,
+     "type": "private",
+     "first_name": "Марія"
+    },
+    "from": {
+     "id": 7106,
+     "first_name": "Марія"
+    },
+    "text": "Візьму синю чашку, оплачу завтра"
+   }
+  },
+  {
+   "update_id": 113,
+   "business_message": {
+    "business_connection_id": "bc-demo-shop",
+    "message_id": 511,
+    "date": -1500,
+    "chat": {
+     "id": 7107,
+     "type": "private",
+     "first_name": "Tom"
+    },
+    "from": {
+     "id": 7107,
+     "first_name": "Tom"
+    },
+    "text": "I haven't paid yet, will do tonight. Do you have the blue mug?"
+   }
+  },
+  {
+   "update_id": 114,
+   "business_message": {
+    "business_connection_id": "bc-demo-shop",
+    "message_id": 512,
+    "date": -1200,
+    "chat": {
+     "id": 7108,
+     "type": "private",
+     "first_name": "Sara"
+    },
+    "from": {
+     "id": 7108,
+     "first_name": "Sara"
+    },
+    "text": "I'll take the speckled bowl"
+   }
+  },
+  {
+   "update_id": 115,
+   "business_message": {
+    "business_connection_id": "bc-demo-shop",
+    "message_id": 513,
+    "date": -1100,
+    "chat": {
+     "id": 7108,
+     "type": "private",
+     "first_name": "Sara"
+    },
+    "from": {
+     "id": 7108,
+     "first_name": "Sara"
+    },
+    "text": "just paid"
+   }
+  },
+  {
+   "update_id": 116,
+   "business_message": {
+    "business_connection_id": "bc-demo-shop",
+    "message_id": 514,
+    "date": -1000,
+    "chat": {
+     "id": 7108,
+     "type": "private",
+     "first_name": "Sara"
+    },
+    "from": {
+     "id": 7108,
+     "first_name": "Sara"
+    },
+    "text": "STOP"
+   }
+  },
+  {
+   "update_id": 117,
+   "business_message": {
+    "business_connection_id": "bc-demo-shop",
+    "message_id": 515,
+    "date": -900,
+    "chat": {
+     "id": 7109,
+     "type": "private",
+     "first_name": "Ben"
+    },
+    "from": {
+     "id": 7109,
+     "first_name": "Ben"
+    },
+    "text": "lol I'll take a nap first"
+   }
+  }
+ ]
+}

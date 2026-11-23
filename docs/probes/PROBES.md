@@ -16,5 +16,6 @@ This page records only what the simulator showed. Hardware may differ, and nothi
 | Root double tap | The app calls `shutDownPageContainer(1)`, and the simulator logs `ShutDownPageContainer`. Simulator 0.9.5 **does not draw the system exit dialog**: the framebuffer goes blank (lit pixels 3454 → 0). `sim-check` therefore asserts the call, not the dialog. | `check-04-after-root-double-tap.png` |
 
 Other notes:
+- Emoji: a customer's "paid ✅" drew ✅ as an empty box (not dropped, as the docs say for unknown glyphs). The app now strips emoji from glasses text (`day2-02-add-order-card.png` is after the fix).
 - The first frame is our own "Connecting to your shop server…" page, then the list once the server answers. The display is never black.
 - Line height is about 27 px and the font is proportional. The card text, the draft and our 3-item action list fit on one screen.
