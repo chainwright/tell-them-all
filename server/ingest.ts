@@ -1,6 +1,7 @@
 import type { Db } from './db.ts'
 import type { TgMessage, TgUpdate } from './telegram/types.ts'
 import type { Answerer, Triage } from './answers.ts'
+import { attachTracking } from './tracking.ts'
 
 export interface OrderSignal {
   item: string
@@ -16,11 +17,15 @@ export interface IngestOptions {
   botUsername?: string
   /** Answers daily questions from the seller's own list. Without it, every message gets a plain reply card. */
   answer?: Answerer
+  /** Open drafts to write again when tracking numbers come in. */
+  fanouts?: { rebuildDrafts(): void }
 }
 
 export interface IngestResult {
-  kind: 'connection' | 'incoming' | 'outgoing' | 'edited' | 'bot_start' | 'stop' | 'ignored'
+  kind: 'connection' | 'incoming' | 'outgoing' | 'edited' | 'bot_start' | 'stop' | 'ignored' | 'tracking'
   cardId?: number
+  /** A message the shop bot sends back (to the seller, after she sent tracking numbers). */
+  reply?: { chatId: number; text: string }
   /** What the message was taken for: 'order', 'ack', 'stop', or `${cardKind}:${topic}` ("answer:stock"). */
   intent?: string
 }
@@ -76,7 +81,7 @@ export function handleUpdate(db: Db, update: TgUpdate, opts: IngestOptions = {})
 
   if (update.business_message) return ingestBusinessMessage(db, update.business_message, opts)
 
-  if (update.message && update.message.chat.type === 'private') return ingestBotMessage(db, update.message)
+  if (update.message && update.message.chat.type === 'private') return ingestBotMessage(db, update.message, opts)
 
   return { kind: 'ignored' }
 }
@@ -284,10 +289,16 @@ function upsertOrderCard(
   return Number(r.lastInsertRowid)
 }
 
-function ingestBotMessage(db: Db, m: TgMessage): IngestResult {
+function ingestBotMessage(db: Db, m: TgMessage, opts: IngestOptions = {}): IngestResult {
   const text = messageText(m)
   const chatId = m.chat.id
   const now = Math.floor(Date.now() / 1000)
+  // The seller herself writes to her shop bot: tracking numbers ("Tom RR123456785UA"), one per line.
+  const owner = m.from && db.prepare(`SELECT 1 FROM business_connections WHERE owner_user_id = ? AND is_enabled = 1`).get(m.from.id)
+  if (owner && text && !text.startsWith('/')) {
+    const r = attachTracking(db, text, opts.fanouts, now)
+    return { kind: 'tracking' as IngestResult['kind'], reply: { chatId, text: r.summary } }
+  }
   const start = /^\/start(?:\s+(\S+))?/.exec(text)
   if (start) {
     db.prepare(

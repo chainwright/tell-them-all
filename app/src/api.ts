@@ -67,6 +67,8 @@ export const api = {
   act: (s: Settings, cardId: number, req: ActionRequest) =>
     call<ActionResponse>(s, `/api/cards/${cardId}/action`, { method: 'POST', body: JSON.stringify(req) }),
   card: (s: Settings, id: number) => call<Card>(s, `/api/cards/${id}`),
+  tracking: (s: Settings, text: string) =>
+    call<{ ok: boolean; summary: string }>(s, '/api/tracking', { method: 'POST', body: JSON.stringify({ text }) }),
   fanout: (s: Settings, id: number) => call<Fanout>(s, `/api/fanouts/${id}`),
   fanoutAct: (s: Settings, id: number, req: FanoutActionRequest) =>
     call<FanoutActionResponse>(s, `/api/fanouts/${id}/action`, { method: 'POST', body: JSON.stringify(req) }),

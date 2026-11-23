@@ -1,6 +1,6 @@
 // The phone side of the plugin: a small settings page inside the Even app.
 // Pairing works by typing the server address and pairing key here (Google sign-in does not work in the WebView).
-import { loadSettings, saveSettings } from './api.ts'
+import { api, loadSettings, saveSettings } from './api.ts'
 import type { State } from './screens.ts'
 
 let statusEl: HTMLElement | null = null
@@ -18,6 +18,14 @@ export function initCompanion(onSaved: () => void): void {
         <label>Pairing key <input id="key" type="password" autocomplete="off"></label>
         <button type="submit">Save</button>
       </form>
+      <form id="track">
+        <label>Tracking numbers, one per line: name (or @username) and number
+          <textarea id="tracking" rows="5" placeholder="Tom RR123456785UA&#10;Олена 20450012345678"></textarea></label>
+        <button type="submit">Add to orders</button>
+        <p id="track-result" class="note"></p>
+      </form>
+      <p class="note">You can also send these lines to your shop bot in Telegram.
+      The "shipped" message then carries each customer's own number.</p>
       <p class="note">The glasses show one waiting chat at a time. Nothing is sent without a tap on the glasses.
       The server keeps chat messages only to build your order list; customers can reply STOP.</p>
     </main>`
@@ -31,6 +39,20 @@ export function initCompanion(onSaved: () => void): void {
       key: (document.getElementById('key') as HTMLInputElement).value.trim(),
     })
     onSaved()
+  })
+  document.getElementById('track')?.addEventListener('submit', (e) => {
+    e.preventDefault()
+    const box = document.getElementById('tracking') as HTMLTextAreaElement
+    const out = document.getElementById('track-result')
+    if (!box.value.trim() || !out) return
+    out.textContent = 'Adding…'
+    api
+      .tracking(loadSettings(), box.value)
+      .then((r) => {
+        out.textContent = r.summary
+        onSaved()
+      })
+      .catch(() => (out.textContent = 'Could not reach your shop server.'))
   })
 }
 

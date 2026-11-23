@@ -295,6 +295,17 @@ export class FanoutService {
     return this.get(id)!
   }
 
+  /** Facts behind open drafts changed (a tracking number came in): their messages are written again. */
+  rebuildDrafts(): void {
+    const rows = this.db.prepare(`SELECT id, fact FROM fanouts WHERE status IN ('draft','later')`).all() as Array<{ id: number; fact: string }>
+    const upd = this.db.prepare(`UPDATE fanout_recipients SET text = ? WHERE fanout_id = ? AND chat_id = ?`)
+    for (const r of rows) {
+      const fact = JSON.parse(r.fact) as Fact
+      const { picks } = this.pick(fact)
+      for (const p of picks) upd.run(messageFor(fact, p.name, langOf(this.recentIncoming(p.chatId)), p.items, p.tracking), r.id, p.chatId)
+    }
+  }
+
   get(id: number): Fanout | undefined {
     const row = this.db.prepare(`SELECT * FROM fanouts WHERE id = ?`).get(id) as unknown as FanoutRow | undefined
     if (!row) return undefined
@@ -328,6 +339,12 @@ export class FanoutService {
       status: row.status,
       recipients,
       createdAt: row.created_at,
+    }
+    if (row.kind === 'shipped' && (row.status === 'draft' || row.status === 'later')) {
+      const has = this.db.prepare(`SELECT 1 FROM orders WHERE chat_id = ? AND status = 'open' AND tracking IS NOT NULL`)
+      const bought = recipients.filter((r) => r.why === 'bought')
+      const missing = bought.filter((r) => !has.get(r.chatId))
+      f.tracking = `Tracking for ${bought.length - missing.length} of ${bought.length}${missing.length ? ` · none yet: ${missing.map((r) => r.name).join(', ')}` : ''}`
     }
     if (row.status === 'scheduled' && row.send_at) f.msLeft = Math.max(0, row.send_at - this.now())
     if (row.status === 'sent' && row.accepted_at && row.finished_at) f.sendMs = row.finished_at - row.accepted_at

@@ -126,6 +126,8 @@ export interface Fanout {
   arithmetic: string
   /** e.g. "Send 9: 6 bot · 2 chat · 1 phone". */
   split: string
+  /** "shipped" drafts: "Tracking for 4 of 5 · none yet: Lena". */
+  tracking?: string
   status: FanoutStatus
   /** Milliseconds left in the cancel window (status 'scheduled'). */
   msLeft?: number

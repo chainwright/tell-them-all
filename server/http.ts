@@ -8,6 +8,7 @@ import { handleUpdate, retriageOpenCards, type IngestOptions } from './ingest.ts
 import { seedStock } from './answers.ts'
 import { CardService, listInbox, shopConnected } from './cards.ts'
 import { listOrders, type CatalogueItem } from './orders.ts'
+import { attachTracking } from './tracking.ts'
 import { FanoutService } from './fanout.ts'
 import { parseFact, sttPrompt } from './facts.ts'
 import { VoiceSessions, MAX_CHUNK_BYTES } from './voice/sessions.ts'
@@ -94,6 +95,7 @@ export function createAppServer(opts: ServerOptions): AppServer {
   const fanouts =
     opts.fanouts ?? new FanoutService({ db: opts.db, bot: opts.bot, catalogue, cancelWindowMs: opts.cancelWindowMs, log, onSent })
   fanouts.resume()
+  const ingest: IngestOptions = { ...opts.ingest, fanouts }
   const cards = opts.cards ?? new CardService({ db: opts.db, bot: opts.bot, windowMs: opts.cancelWindowMs, log, onChanged: onSent })
   cards.resume()
   const voice = new VoiceSessions()
@@ -118,6 +120,16 @@ export function createAppServer(opts: ServerOptions): AppServer {
     }
     const fanout = fanouts.create(fact)
     return { ok: true, transcript, message: fanout.headline, fanout, seconds, sttMs }
+  }
+
+  /** The shop bot answers the seller (tracking summary). A failure is logged, never retried. */
+  async function botReply(reply?: { chatId: number; text: string }): Promise<void> {
+    if (!reply) return
+    try {
+      await opts.bot.sendMessage({ chat_id: reply.chatId, text: reply.text })
+    } catch (err) {
+      log(`bot reply failed: ${err instanceof Error ? err.message.slice(0, 80) : 'error'}`)
+    }
   }
 
   function cors(req: IncomingMessage, res: ServerResponse): void {
@@ -156,15 +168,18 @@ export function createAppServer(opts: ServerOptions): AppServer {
         if (typeof got !== 'string' || !safeEqual(got, opts.webhookSecret)) return send(res, 401, { ok: false })
       }
       const update = (await readJson(req)) as TgUpdate
-      const r = handleUpdate(opts.db, update, opts.ingest)
+      const r = handleUpdate(opts.db, update, ingest)
       log(`update ${update.update_id ?? '?'} -> ${r.kind}`)
+      await botReply(r.reply)
       return send(res, 200, { ok: true })
     }
 
     if (opts.devRoutes) {
       if (path === '/dev/update' && req.method === 'POST') {
         const update = (await readJson(req)) as TgUpdate
-        return send(res, 200, handleUpdate(opts.db, update, opts.ingest))
+        const r = handleUpdate(opts.db, update, ingest)
+        await botReply(r.reply)
+        return send(res, 200, r)
       }
       if (path === '/dev/sent' && req.method === 'GET') {
         return send(res, 200, { sent: opts.bot instanceof FakeBotApi ? opts.bot.sent : [] })
@@ -225,6 +240,14 @@ export function createAppServer(opts: ServerOptions): AppServer {
         return send(res, 200, r)
       }
       if (path === '/api/orders' && req.method === 'GET') return send(res, 200, listOrders(opts.db))
+      // The phone page: paste the courier's list of tracking numbers, one "name number" per line.
+      if (path === '/api/tracking' && req.method === 'POST') {
+        const body = (await readJson(req)) as { text?: unknown }
+        if (typeof body.text !== 'string' || body.text.length > 20000) return send(res, 400, { ok: false, message: 'bad text' })
+        const r = attachTracking(opts.db, body.text, fanouts)
+        log(`tracking: ${r.lines.filter((l) => l.status === 'set').length} of ${r.lines.length} set`)
+        return send(res, 200, { ok: true, ...r })
+      }
       const cm = /^\/api\/cards\/(\d+)$/.exec(path)
       if (cm && req.method === 'GET') {
         const c = cards.get(Number(cm[1]))

@@ -822,6 +822,7 @@ export function view(state: State, now = Date.now()): View {
         ...wrapped(plus ? `${f.headline} · ${f.arithmetic}` : f.headline, BRIGHT),
         ...(live.length ? wrapped(`To: ${nameList(live)}`, MID) : [L('Nobody here can be messaged from the glasses.', MID)]),
         ...(phone.length ? wrapped(`Not sent: ${nameList(phone)} - ${phone[0].note}`, MID) : []),
+        ...(f.tracking ? wrapped(f.tracking, MID) : []),
       ]
       const items = fanoutChoices(f, isSeen(state, f)).map((c) => c.label)
       return paged(lines, items, s.page ?? 0, 'Update')
