@@ -149,7 +149,7 @@ test('Edit by voice: heard text becomes the reply, one tap sends exactly that', 
   s = reduce(s, { type: 'heard', res: { ok: true, transcript: 'Yes, it went out today.', message: '', seconds: 1.4, sttMs: 1000 } }).state
   const v = view(s)
   assert.match(v.text, /"Yes, it went out today\."/)
-  assert.deepEqual(v.items, ['Send to Anna'])
+  assert.deepEqual(v.items, ['Send to Anna', 'Say it again', 'Later'])
   assert.deepEqual(reduce(s, { type: 'click', index: 0 }).effects, [{ type: 'act', cardId: 1, action: 'send', text: 'Yes, it went out today.' }])
 })
 

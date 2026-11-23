@@ -12,13 +12,14 @@ export type Screen =
   | { name: 'card'; cardId: number }
   | { name: 'edit'; cardId: number; listening: boolean; heardMs: number; micError?: boolean; thinking?: boolean; heard?: string; note?: string }
   | { name: 'result'; text: string; ok: boolean }
-  | { name: 'privacy' }
+  /** `back`: the screen it was opened from (double tap returns there). */
+  | { name: 'privacy'; back?: Screen }
   /** Hold-to-talk from the list: one spoken shop update. */
   | { name: 'say'; listening: boolean; heardMs: number; thinking?: boolean; micError?: boolean; note?: string }
   /** The one-to-many card: who gets what, Send / Preview / Later. */
   | { name: 'fanout'; id: number }
   /** Swipe through every message before sending. */
-  | { name: 'preview'; id: number; index: number }
+  | { name: 'preview'; id: number; index: number; note?: string }
   /** 5 s cancel window, then progress, then the result. `deadline` is local time (ms). */
   | { name: 'sending'; id: number; deadline?: number }
 
@@ -91,7 +92,7 @@ export const PRIVACY_TEXT = [
   'your tap. Disconnect the bot any time in',
   'Telegram > Settings > Business > Chatbots.',
   '',
-  'double tap = back',
+  'tap or double tap = back',
 ].join('\n')
 
 /** The firmware font has no emoji; the simulator draws them as empty boxes. Drop them. */
@@ -125,25 +126,54 @@ export function cutBytes(s: string, maxBytes = LIST_ITEM_BYTES): string {
 
 type CardChoice = CardAction | 'edit'
 
-export function cardChoices(card: Card): Array<{ label: string; choice: CardChoice }> {
-  if (card.channel === 'phone') {
-    // Can't message them from here, but the order can still go on the list.
-    return card.kind === 'add_order'
-      ? [{ label: 'Add order, no message', choice: 'add_order' }, { label: 'Later', choice: 'later' }]
-      : [{ label: 'Later', choice: 'later' }]
-  }
-  const first: CardChoice = card.kind === 'add_order' ? 'add_order' : 'send'
-  const firstLabel = card.kind === 'add_order' ? `Add order + tell ${card.customer}` : `Send to ${card.customer}`
-  return [
-    { label: cutBytes(cut(firstLabel, 40)), choice: first },
-    { label: 'Edit', choice: 'edit' },
-    { label: 'Later', choice: 'later' },
-  ]
+/** ask_again: true when the customer wrote after the update; false when the update came after the question. */
+export function askedAfterUpdate(card: Card): boolean {
+  return (card.askedAt ?? 0) >= (card.toldAt ?? 0)
 }
 
+const label = (s: string) => cutBytes(cut(s, 40))
+
+export function cardChoices(card: Card): Array<{ label: string; choice: CardChoice }> {
+  const who = card.customer
+  if (card.channel === 'phone') {
+    // Can't message them from here, but the order can still go on the list, and she can
+    // mark it done once she told them from her phone.
+    return card.kind === 'add_order'
+      ? [{ label: 'Add order, no message', choice: 'add_order' }, { label: 'Later', choice: 'later' }]
+      : [{ label: 'Done, told from phone', choice: 'done' }, { label: 'Later', choice: 'later' }]
+  }
+  if (card.kind === 'add_order') {
+    return [{ label: label(`Add order + tell ${who}`), choice: 'add_order' }, { label: 'Edit', choice: 'edit' }, { label: 'Later', choice: 'later' }]
+  }
+  if (card.kind === 'exception') {
+    return [{ label: 'Answer by voice', choice: 'edit' }, { label: 'Later', choice: 'later' }, { label: 'Done, no reply', choice: 'done' }]
+  }
+  if (card.kind === 'ask_again') {
+    const updated = card.draft !== card.toldText
+    const send = { label: label(`${updated ? 'Send update' : 'Resend'} to ${who}`), choice: 'send' as const }
+    if (!askedAfterUpdate(card)) {
+      // She asked before the update went out; the update already answered her.
+      return [{ label: 'Done, update answered it', choice: 'done' }, send, { label: 'Later', choice: 'later' }]
+    }
+    return [send, { label: 'Edit', choice: 'edit' }, { label: 'Later', choice: 'later' }]
+  }
+  return [{ label: label(`Send to ${who}`), choice: 'send' }, { label: 'Edit', choice: 'edit' }, { label: 'Later', choice: 'later' }]
+}
+
+/** "14:02" today, otherwise "3 d ago". Local time of the phone. */
+export function when(atS: number | undefined, now = Date.now()): string {
+  if (!atS) return ''
+  const d = new Date(atS * 1000)
+  const days = Math.floor((now - atS * 1000) / 86400000)
+  if (days >= 1) return `${days} d ago`
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
+
+const KIND_PREFIX: Partial<Record<Card['kind'], string>> = { exception: 'Answer · ', ask_again: 'Again · ', remind: 'Remind · ' }
+
 export function inboxLabel(card: Card): string {
-  const prefix = card.status === 'later' ? 'Later · ' : card.status === 'failed' ? 'Not sent · ' : ''
-  const what = card.kind === 'add_order' ? `order? ${card.item ?? ''}` : card.quote
+  const prefix = card.status === 'later' ? 'Later · ' : card.status === 'failed' ? 'Not sent · ' : (KIND_PREFIX[card.kind] ?? '')
+  const what = card.kind === 'add_order' ? `order? ${card.item ?? ''}` : card.kind === 'remind' ? card.draft : card.quote
   return cutBytes(cut(`${prefix}${card.customer}: ${what}`, LINE))
 }
 
@@ -201,7 +231,7 @@ export function reduce(state: State, input: Input): { state: State; effects: Eff
 
   if (input.type === 'menu') {
     if (input.id === MENU_REFRESH) return { state, effects: [{ type: 'refresh' }] }
-    if (input.id === MENU_PRIVACY) return to({ name: 'privacy' })
+    if (input.id === MENU_PRIVACY) return to({ name: 'privacy', back: s.name === 'privacy' ? s.back : s })
     return { state, effects: [] }
   }
 
@@ -232,6 +262,7 @@ export function reduce(state: State, input: Input): { state: State; effects: Eff
     if (s.name === 'edit') return to({ name: 'card', cardId: s.cardId }, s.listening ? [{ type: 'mic', on: false, discard: true }] : [])
     if (s.name === 'say') return to({ name: 'inbox' }, s.listening ? [{ type: 'mic', on: false, discard: true }] : [])
     if (s.name === 'preview') return to({ name: 'fanout', id: s.id })
+    if (s.name === 'privacy') return to(s.back ?? { name: 'inbox' })
     if (s.name === 'sending') {
       // Cancel is a different gesture from Send: double tap inside the window.
       const f = findFanout(state, s.id)
@@ -268,6 +299,7 @@ export function reduce(state: State, input: Input): { state: State; effects: Eff
       if (input.type === 'mic_failed') return to({ ...s, listening: false, micError: true })
       if (input.type === 'audio' && s.listening) return to({ ...s, heardMs: s.heardMs + input.ms })
       if (input.type === 'long_release' && s.listening) return to({ ...s, listening: false, thinking: true }, [{ type: 'mic', on: false }])
+      if (input.type === 'click' && !s.listening && !s.thinking) return to({ name: 'inbox' })
       break
     case 'fanout': {
       const f = findFanout(state, s.id)
@@ -285,11 +317,11 @@ export function reduce(state: State, input: Input): { state: State; effects: Eff
       const f = findFanout(state, s.id)
       if (!f || f.recipients.length === 0) return to({ name: 'inbox' })
       const n = f.recipients.length
-      if (input.type === 'scroll') return to({ ...s, index: (s.index + (input.dir === 'down' ? 1 : n - 1)) % n })
+      if (input.type === 'scroll') return to({ name: 'preview', id: s.id, index: (s.index + (input.dir === 'down' ? 1 : n - 1)) % n })
       if (input.type === 'click') {
         const r = f.recipients[s.index]
         if (!r) break
-        if (r.channel === 'phone') return { state, effects: [{ type: 'fanout_act', id: f.id, action: 'remind' }] }
+        if (r.channel === 'phone') return to({ ...s, note: `${r.name} is in your list to tell` }, [{ type: 'fanout_act', id: f.id, action: 'remind' }])
         // Shown right away; the server confirms with the new split.
         const flipped: Fanout = { ...f, recipients: f.recipients.map((x) => (x.chatId === r.chatId ? { ...x, skip: !x.skip } : x)) }
         return {
@@ -322,7 +354,7 @@ export function reduce(state: State, input: Input): { state: State; effects: Eff
         )
         if (!picked) break
         if (picked.choice === 'edit') return to({ name: 'edit', cardId: card.id, listening: false, heardMs: 0 })
-        const verb = picked.choice === 'later' ? 'Saving' : 'Sending to'
+        const verb = picked.choice === 'later' ? 'Saving' : picked.choice === 'done' ? 'Closing' : picked.choice === 'add_order' ? 'Adding the order for' : 'Sending to'
         return to({ name: 'result', text: `${verb} ${card.customer}…`, ok: true }, [
           { type: 'act', cardId: card.id, action: picked.choice },
         ])
@@ -341,16 +373,26 @@ export function reduce(state: State, input: Input): { state: State; effects: Eff
       if (input.type === 'click' && s.heard) {
         const card = find(state, s.cardId)
         if (!card || card.channel === 'phone') break
+        const pick = editChoices(card)[input.index ?? 0]?.choice ?? 'send'
+        if (input.itemName === 'Say it again' || pick === 'again') return to({ ...s, heard: undefined, note: 'Hold the touchpad and say it again.' })
+        if (input.itemName === 'Later' || pick === 'later') return to({ name: 'result', text: `Saving ${card.customer}…`, ok: true }, [{ type: 'act', cardId: card.id, action: 'later' }])
         return to({ name: 'result', text: `Sending to ${card.customer}…`, ok: true }, [{ type: 'act', cardId: card.id, action: 'send', text: s.heard }])
       }
+      // Nothing heard yet: a tap says how to answer instead of doing nothing.
+      if (input.type === 'click' && !s.listening && !s.thinking) return to({ ...s, note: 'Hold the touchpad, say the reply, then release.' })
       break
     case 'result':
       if (input.type === 'click' || input.type === 'timeout') return to({ name: 'inbox' }, [{ type: 'refresh' }])
       break
     case 'privacy':
+      if (input.type === 'click') return to(s.back ?? { name: 'inbox' })
       break
   }
   return { state, effects: [] }
+}
+
+export function editChoices(card: Card): Array<{ label: string; choice: 'send' | 'again' | 'later' }> {
+  return [{ label: cutBytes(`Send to ${card.customer}`), choice: 'send' }, { label: 'Say it again', choice: 'again' }, { label: 'Later', choice: 'later' }]
 }
 
 /** Lists report the clicked row by index, by name, or (in some hosts) not at all; default to the first row. */
@@ -369,6 +411,9 @@ export function withCards(state: State, cards: Card[], shopConnected: boolean, f
   if (screen.name === 'setup') screen = shopConnected ? { name: 'inbox' } : { name: 'setup', reason: 'no_shop' }
   if ((screen.name === 'card' || screen.name === 'edit') && !cards.some((c) => c.id === (screen as { cardId: number }).cardId)) {
     screen = { name: 'inbox' }
+  }
+  if (screen.name === 'privacy' && screen.back && 'cardId' in screen.back && !cards.some((c) => c.id === (screen as { back: { cardId: number } }).back.cardId)) {
+    screen = { name: 'privacy' }
   }
   // Keep the update on screen even when it left the open list (sent / cancelled).
   const fresh = fanouts ?? state.fanouts ?? []
@@ -453,7 +498,7 @@ export function view(state: State, now = Date.now()): View {
       const n = f.recipients.length
       const status =
         r.channel === 'phone'
-          ? [cut(`Not sent: ${r.note}.`, LINE), 'tap = remind me to tell them']
+          ? [cut(`Not sent: ${r.note}.`, LINE), s.note ? cut(s.note, LINE) : 'tap = remind me to tell them']
           : r.skip
             ? [cut(`REMOVED. tap = put ${r.name} back`, LINE)]
             : [cut(`tap = remove ${r.name}`, LINE)]
@@ -499,14 +544,33 @@ export function view(state: State, now = Date.now()): View {
     case 'card': {
       const card = find(state, s.cardId)
       if (!card) return view({ ...state, screen: { name: 'inbox' } })
-      const lines = [`${card.customer}: "${cut(card.quote, 120)}"`]
-      if (card.kind === 'add_order') lines.push(`Add to orders: ${card.item ?? '?'}${card.paid ? ' · paid' : ' · not paid yet'}`)
-      if (card.channel === 'phone') {
-        lines.push(`Can't message from here: ${card.channelNote}.`, 'Reply from your phone.')
-      } else {
-        lines.push(`Reply via ${card.channel === 'chat' ? 'your chat' : 'shop bot'}: "${cut(card.draft, 150)}"`)
+      const items = cardChoices(card).map((c) => c.label)
+      const reply = (draft: string) =>
+        card.channel === 'phone'
+          ? [cut(`Can't message from here: ${card.channelNote}.`, LINE), 'Tell them from your phone, then tap Done.']
+          : [`Reply via ${card.channel === 'chat' ? 'your chat' : 'shop bot'}: "${cut(draft, 150)}"`]
+      const lines: string[] = []
+      if (card.kind === 'ask_again') {
+        const t = when(card.toldAt, now)
+        if (askedAfterUpdate(card)) {
+          lines.push(`${card.customer} asks again: "${cut(card.quote, 80)}"`, `You told ${card.customer} ${t}: "${cut(card.toldText ?? '', 90)}"`)
+          if (card.draft !== card.toldText) lines.push(cut(card.factLine ?? 'Updated since', LINE), ...reply(card.draft))
+          else if (card.channel === 'phone') lines.push(...reply(card.draft))
+        } else {
+          lines.push(`${card.customer}: "${cut(card.quote, 80)}"`, `Your update at ${t} answered it: "${cut(card.toldText ?? '', 90)}"`)
+        }
+        return { layout: 'textlist', text: lines.join('\n'), items, menu: MAIN_MENU }
       }
-      return { layout: 'textlist', text: lines.join('\n'), items: cardChoices(card).map((c) => c.label), menu: MAIN_MENU }
+      if (card.kind === 'exception') {
+        lines.push(`${card.customer}: "${cut(card.quote, 120)}"`, cut(`${card.missing ?? 'Not in your list'} - answer by voice`, 60))
+        if (card.channel === 'phone') lines.push(...reply(''))
+        return { layout: 'textlist', text: lines.join('\n'), items, menu: MAIN_MENU }
+      }
+      lines.push(card.kind === 'remind' ? `Tell ${card.customer}: ${cut(card.quote, 80)}` : `${card.customer}: "${cut(card.quote, 120)}"`)
+      if (card.kind === 'add_order') lines.push(`Add to orders: ${card.item ?? '?'}${card.paid ? ' · paid' : ' · not paid yet'}`)
+      if (card.factLine) lines.push(cut(card.factLine, LINE))
+      lines.push(...reply(card.draft))
+      return { layout: 'textlist', text: lines.join('\n'), items, menu: MAIN_MENU }
     }
     case 'edit': {
       const card = find(state, s.cardId)
@@ -515,8 +579,8 @@ export function view(state: State, now = Date.now()): View {
       if (s.heard && card && card.channel !== 'phone') {
         return {
           layout: 'textlist',
-          text: [`New reply to ${who}:`, `"${cut(s.heard, 140)}"`, 'hold = say it again · double tap = back'].join('\n'),
-          items: [cutBytes(`Send to ${who}`)],
+          text: [`Reply to ${who}, exactly as it goes out:`, `"${cut(s.heard, 140)}"`, 'double tap = back'].join('\n'),
+          items: editChoices(card).map((c) => c.label),
           menu: [],
         }
       }
@@ -527,7 +591,9 @@ export function view(state: State, now = Date.now()): View {
           : s.thinking
             ? 'Got it. Turning it into text…'
             : (s.note ?? 'Hold the touchpad and say the new reply.')
-      return { layout: 'text', text: [`Edit reply to ${who}`, '', status, '', 'hold = speak · double tap = back'].join('\n'), menu: [] }
+      const title = card?.kind === 'exception' ? `Answer ${who}: "${cut(card.quote, 60)}"` : `Edit reply to ${who}`
+      const context = card?.kind === 'exception' && card.missing ? cut(card.missing, LINE) : ''
+      return { layout: 'text', text: [title, context, status, '', 'hold = speak · double tap = back'].join('\n'), menu: [] }
     }
     case 'result':
       return { layout: 'text', text: [s.text, '', 'tap = continue'].join('\n'), menu: [], textColor: s.ok ? 4 : 3 }
