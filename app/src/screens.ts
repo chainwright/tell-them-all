@@ -83,7 +83,7 @@ export type Input =
 export type Effect =
   | { type: 'exit' }
   | { type: 'refresh' }
-  | { type: 'act'; cardId: number; action: CardAction; text?: string; shown?: string }
+  | { type: 'act'; cardId: number; action: CardAction; text?: string; shown?: string; paid?: boolean }
   /** Mic on starts a server recording; off ends it (discard = throw the phrase away). */
   | { type: 'mic'; on: boolean; purpose?: VoicePurpose; cardId?: number; discard?: boolean }
   | { type: 'fanout_act'; id: number; action: FanoutAction; chatId?: number; shown?: Array<{ chatId: number; text: string }> }
@@ -254,7 +254,8 @@ function paged(lines: Ln[], items: string[], page: number, title: string, menu: 
 
 // ---- cards ----
 
-type CardChoice = CardAction | 'edit'
+/** add_order_paid: add the order as paid (the seller checked her bank). */
+type CardChoice = CardAction | 'edit' | 'add_order_paid'
 
 /** ask_again: true when the customer wrote after the update; false when the update came after the question. */
 export function askedAfterUpdate(card: Card): boolean {
@@ -269,12 +270,19 @@ export function cardChoices(card: Card): Array<{ label: string; choice: CardChoi
   if (card.channel === 'phone') {
     // Can't message them from here, but the order can still go on the list, and she can
     // mark it done once she told them from her phone.
-    return card.kind === 'add_order'
-      ? [{ label: 'Add order, no message', choice: 'add_order' }, { label: 'Later', choice: 'later' }]
-      : [{ label: 'Done, told from phone', choice: 'done' }, { label: 'Later', choice: 'later' }]
+    if (card.kind === 'add_order') {
+      const paid = { label: 'Add order, paid, no message', choice: 'add_order_paid' as const }
+      const unpaid = { label: 'Add order, no message', choice: 'add_order' as const }
+      return [...(card.paid ? [paid, unpaid] : [unpaid, paid]), { label: 'Later', choice: 'later' }]
+    }
+    if (card.kind !== 'paid') return [{ label: 'Done, told from phone', choice: 'done' }, { label: 'Later', choice: 'later' }]
   }
+  if (card.kind === 'paid') return [{ label: 'Mark paid', choice: 'mark_paid' }, { label: 'Not paid yet', choice: 'done' }, { label: 'Later', choice: 'later' }]
   if (card.kind === 'add_order') {
-    return [{ label: label(`Add order + tell ${who}`), choice: 'add_order' }, { label: 'Edit', choice: 'edit' }, { label: 'Later', choice: 'later' }]
+    // "Paid" is the seller's call: the customer's "paid" only changes which choice comes first.
+    const paid = { label: label(`Add order, paid · tell ${who}`), choice: 'add_order_paid' as const }
+    const unpaid = { label: label(card.paid ? `Add, not paid yet · tell ${who}` : `Add order + tell ${who}`), choice: 'add_order' as const }
+    return [...(card.paid ? [paid, unpaid] : [unpaid, { ...paid, label: label(`Add, already paid · tell ${who}`) }]), { label: 'Later', choice: 'later' }]
   }
   if (card.kind === 'exception') {
     return [{ label: 'Answer by voice', choice: 'edit' }, { label: 'Later', choice: 'later' }, { label: 'Done, no reply', choice: 'done' }]
@@ -293,7 +301,7 @@ export function cardChoices(card: Card): Array<{ label: string; choice: CardChoi
 
 /** Choices that send something to the customer. */
 function sends(card: Card, choice: CardChoice): boolean {
-  return choice === 'send' || (choice === 'add_order' && card.channel !== 'phone')
+  return choice === 'send' || ((choice === 'add_order' || choice === 'add_order_paid') && card.channel !== 'phone')
 }
 
 /** "14:02" today, otherwise "3 d ago". Local time of the phone. */
@@ -305,7 +313,7 @@ export function when(atS: number | undefined, now = Date.now()): string {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
 
-const KIND_PREFIX: Partial<Record<Card['kind'], string>> = { exception: 'Answer · ', ask_again: 'Again · ', remind: 'Remind · ' }
+const KIND_PREFIX: Partial<Record<Card['kind'], string>> = { exception: 'Answer · ', ask_again: 'Again · ', remind: 'Remind · ', paid: 'Paid? · ' }
 const STATUS_PREFIX: Partial<Record<Card['status'], string>> = {
   later: 'Later · ',
   failed: 'Not sent · ',
@@ -408,12 +416,14 @@ function sendFanout(state: State, f: Fanout): { state: State; effects: Effect[] 
   }
 }
 
-function actOn(state: State, card: Card, choice: CardAction): { state: State; effects: Effect[] } {
-  const verb = choice === 'later' ? 'Saving' : choice === 'done' ? 'Closing' : choice === 'add_order' ? 'Adding the order for' : 'Sending to'
+function actOn(state: State, card: Card, choice: Exclude<CardChoice, 'edit'>): { state: State; effects: Effect[] } {
+  const verb = choice === 'later' ? 'Saving' : choice === 'done' ? 'Closing' : choice === 'add_order' || choice === 'add_order_paid' ? 'Adding the order for' : choice === 'mark_paid' ? 'Marking paid:' : 'Sending to'
   const effect: Effect =
-    choice === 'send' || choice === 'add_order'
-      ? { type: 'act', cardId: card.id, action: choice, shown: card.draft }
-      : { type: 'act', cardId: card.id, action: choice }
+    choice === 'add_order' || choice === 'add_order_paid'
+      ? { type: 'act', cardId: card.id, action: 'add_order', shown: card.draft, paid: choice === 'add_order_paid' }
+      : choice === 'send'
+        ? { type: 'act', cardId: card.id, action: choice, shown: card.draft }
+        : { type: 'act', cardId: card.id, action: choice }
   return { state: { ...state, screen: { name: 'result', text: `${verb} ${card.customer}…`, ok: true, wait: true } }, effects: [effect] }
 }
 
@@ -598,7 +608,7 @@ export function reduce(state: State, input: Input): { state: State; effects: Eff
       if (s.confirm) {
         if (input.type === 'click') {
           const first = cardChoices(card)[0]
-          return actOn(state, card, first.choice as CardAction)
+          if (first.choice !== 'edit') return actOn(state, card, first.choice)
         }
         break
       }
@@ -754,7 +764,14 @@ function cardLines(card: Card, now: number): Ln[] {
     return lines
   }
   lines.push(card.kind === 'remind' ? L(cut(`Tell ${card.customer}: ${card.quote}`, LINE), DIM) : L(cut(`${card.customer}: "${card.quote}"`, LINE), DIM))
-  if (card.kind === 'add_order') lines.push(L(cut(`Add to orders: ${card.item ?? '?'}${card.paid ? ' · paid' : ' · not paid yet'}`, LINE), MID))
+  if (card.kind === 'add_order') {
+    lines.push(L(cut(`Add to orders: ${card.item ?? '?'}`, LINE), MID))
+    if (card.paid) lines.push(L(cut(`${card.customer} says: paid - check your bank`, LINE), MID))
+  }
+  if (card.kind === 'paid') {
+    lines.push(...wrapped(`${card.customer} says: paid for ${card.item ?? 'the order'} - check your bank, then Mark paid`, MID))
+    return lines
+  }
   if (card.factLine) lines.push(L(cut(card.factLine, LINE), MID))
   if (card.kind === 'remind') lines.push(...wrapped(`"${card.draft}"`, BRIGHT), L('Tell them from your phone, then tap Done.'))
   else lines.push(...draftLines(card.draft))
@@ -878,7 +895,10 @@ export function view(state: State, now = Date.now()): View {
       const choices = cardChoices(card)
       if (s.confirm) {
         const first = choices[0].choice
-        const q = first === 'add_order' ? `Add the order and tell ${card.customer}?` : `Send to ${card.customer}?`
+        const q =
+          first === 'add_order_paid' ? `Add the order as paid and tell ${card.customer}?`
+          : first === 'add_order' ? `Add the order and tell ${card.customer}?`
+          : `Send to ${card.customer}?`
         return textView([L(q, BRIGHT), L('You can still cancel for 5 s after this.', MID), L(''), L('tap = yes · double tap = no', DIM)], MAIN_MENU)
       }
       const lines = [...(s.note ? [L(cut(s.note, LINE), BRIGHT)] : []), ...cardLines(card, now)]

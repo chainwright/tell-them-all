@@ -17,6 +17,13 @@ export interface Fact {
   only: number[]
   /** Customers named as exceptions ("shipped except Lena"). */
   except: number[]
+  /**
+   * A name said that fits more than one customer ("Anna" with two Annas). They are shown to the
+   * seller but left out until she picks one: a first name never widens who is told.
+   */
+  unsure?: number[]
+  /** A name narrowed the list (even if every name was unsure). */
+  narrowed?: boolean
   /** What the seller said, as heard. */
   heard: string
 }
@@ -66,12 +73,16 @@ export function nameForms(name: string): string[] {
   return [...forms].filter((f) => f.length >= 2)
 }
 
-function findCustomers(t: string, customers: Customer[]): number[] {
-  const out: number[] = []
-  for (const c of customers) {
-    if (nameForms(c.name).some((f) => new RegExp(` ${f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}('s|s)? `).test(t))) out.push(c.chatId)
+/** Customers named in `t`: `sure` = the only customer with that name, `unsure` = a name more than one customer has. */
+function findCustomers(t: string, customers: Customer[]): { sure: number[]; unsure: number[] } {
+  const hits = customers.filter((c) => nameForms(c.name).some((f) => new RegExp(` ${f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}('s|s)? `).test(t)))
+  const key = (c: Customer) => translit(c.name.toLowerCase().trim())
+  const count = new Map<string, number>()
+  for (const c of customers) count.set(key(c), (count.get(key(c)) ?? 0) + 1)
+  return {
+    sure: hits.filter((c) => count.get(key(c)) === 1).map((c) => c.chatId),
+    unsure: hits.filter((c) => (count.get(key(c)) ?? 0) > 1).map((c) => c.chatId),
   }
-  return out
 }
 
 function findItem(catalogue: CatalogueItem[], t: string): string | undefined {
@@ -109,8 +120,15 @@ export function parseFact(heard: string, ctx: { catalogue: CatalogueItem[]; cust
   const ex = EXCEPT.exec(t)
   const head = ex ? t.slice(0, ex.index) + ' ' : t
   const tail = ex ? ' ' + t.slice(ex.index + ex[0].length - 1) : ''
-  const named = findCustomers(head, ctx.customers)
-  const except = ex ? findCustomers(tail, ctx.customers) : []
+  const inHead = findCustomers(head, ctx.customers)
+  const inTail = ex ? findCustomers(tail, ctx.customers) : { sure: [], unsure: [] }
+  const named = inHead.sure
+  const except = inTail.sure
+  // Unsure names are left out either way: as "only" they would otherwise widen to everyone,
+  // as "except" the seller must say which one.
+  const unsure = [...inHead.unsure, ...inTail.unsure]
+  const narrowed = inHead.sure.length + inHead.unsure.length > 0
+  Object.assign(base, unsure.length ? { unsure } : {}, narrowed ? { narrowed } : {})
 
   if (PICKUP.test(t)) return { ...base, kind: 'pickup_closed', only: named, except }
 

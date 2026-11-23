@@ -360,7 +360,7 @@ async function run(effects: Effect[]): Promise<void> {
           })
         }
       }
-    } else if (e.type === 'act') void act(e.cardId, { action: e.action, clientActionId: newActionId(), text: e.text, shown: e.shown })
+    } else if (e.type === 'act') void act(e.cardId, { action: e.action, clientActionId: newActionId(), text: e.text, shown: e.shown, ...(e.paid !== undefined ? { paid: e.paid } : {}) })
     else if (e.type === 'fanout_act') void fanoutAct(e.id, { action: e.action, clientActionId: newActionId(), chatId: e.chatId, shown: e.shown })
     else if (e.type === 'watch') void watch(e.id)
     else if (e.type === 'watch_card') void watchCard(e.id)

@@ -50,11 +50,12 @@ test('fixture week: the right add-order cards and reply cards', () => {
   assert.deepEqual(cards.filter((c) => c.kind === 'reply').map((c) => c.customer).sort(), [...expected.replyCards].sort())
 })
 
-test('fixture week: accepting every card gives exactly the expected order list', async () => {
+test('fixture week: accepting every card (paid where the seller checked it) gives exactly the expected order list', async () => {
   const db = week()
   const bot = new FakeBotApi()
   for (const c of listInbox(db).filter((c) => c.kind === 'add_order')) {
-    const r = await actOnCard(db, bot, c.id, { action: 'add_order', clientActionId: `a${c.id}`, shown: c.draft })
+    // The seller checked her bank and found each claimed payment: she picks "paid".
+    const r = await actOnCard(db, bot, c.id, { action: 'add_order', clientActionId: `a${c.id}`, shown: c.draft, paid: c.paid })
     assert.equal(r.ok, true, r.message)
   }
   const { orders } = listOrders(db)
@@ -96,7 +97,7 @@ test('recipient split for the open orders: bot · chat · phone, with the 24 h r
   assert.equal(listOrders(db).orders.find((o) => o.customer === 'Sara')!.channelNote, 'said STOP')
 })
 
-test('a second "paid" for an order already on the list marks it paid, no new card', async () => {
+test('a second "paid" for an order already on the list asks the seller; only she marks it paid', async () => {
   const db = week()
   const bot = new FakeBotApi()
   const maria = listInbox(db).find((c) => c.customer === 'Марія')!
@@ -113,6 +114,10 @@ test('a second "paid" for an order already on the list marks it paid, no new car
     },
     ingest,
   )
+  assert.equal(listOrders(db).orders.find((o) => o.chatId === 7106)!.paid, false, 'the customer saying so is not a payment')
+  const claim = listInbox(db).filter((c) => c.chatId === 7106)
+  assert.deepEqual(claim.map((c) => c.kind), ['paid'])
+  await actOnCard(db, bot, claim[0].id, { action: 'mark_paid', clientActionId: 'm2' })
   assert.equal(listOrders(db).orders.find((o) => o.chatId === 7106)!.paid, true)
   assert.equal(listInbox(db).filter((c) => c.chatId === 7106).length, 0)
 })
@@ -121,12 +126,12 @@ test('glasses: an add-order card says what goes on the list and offers our own a
   const cards = listInbox(week())
   const anna = cards.find((c) => c.customer === 'Anna')!
   let s: State = { screen: { name: 'card', cardId: anna.id }, cards, shopConnected: true }
-  assert.match(view(s).text, /Add to orders: blue mug · paid/)
+  assert.match(view(s).text, /Add to orders: blue mug\nAnna says: paid - check your bank/)
   // A long confirmation is split into pages; the actions are on the last one.
   for (let i = 0; i < 4 && !view(s).items; i++) s = reduce(s, { type: 'scroll', dir: 'down' }).state
   const v = view(s)
-  assert.deepEqual(v.items, ['Add order + tell Anna', 'Edit', 'Later'])
+  assert.deepEqual(v.items, ['Add order, paid · tell Anna', 'Add, not paid yet · tell Anna', 'Later'])
   assert.doesNotMatch(v.text, /✅/)
   const lena = cards.find((c) => c.customer === 'Lena')!
-  assert.deepEqual(view({ ...s, screen: { name: 'card', cardId: lena.id } }).items, ['Add order, no message', 'Later'])
+  assert.deepEqual(view({ ...s, screen: { name: 'card', cardId: lena.id } }).items, ['Add order, paid, no message', 'Add order, no message', 'Later'])
 })

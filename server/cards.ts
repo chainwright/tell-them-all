@@ -38,7 +38,7 @@ function toCard(db: Db, row: CardRow, nowS: number, nowMs: number): Card {
     channel: reach.channel,
     channelNote: reach.note,
     item: row.item ?? undefined,
-    paid: row.kind === 'add_order' ? row.paid === 1 : undefined,
+    paid: row.kind === 'add_order' || row.kind === 'paid' ? row.paid === 1 : undefined,
     ...(row.topic ? { topic: row.topic } : {}),
     ...(row.fact_line ? { factLine: row.fact_line } : {}),
     ...(row.missing ? { missing: row.missing } : {}),
@@ -171,6 +171,13 @@ export class CardService {
       this.setStatus(card.id, 'later')
       return { ok: true, message: `Later: ${who}`, card: getCard(this.db, card.id) }
     }
+    if (req.action === 'mark_paid') {
+      if (card.kind !== 'paid' || !card.item) return { ok: false, message: 'Not a payment card', card }
+      const nowS = Math.floor(this.now() / 1000)
+      this.db.prepare(`UPDATE orders SET paid = 1, updated_at = ? WHERE chat_id = ? AND item = ? AND status = 'open'`).run(nowS, card.chatId, card.item)
+      this.setStatus(card.id, 'done')
+      return { ok: true, message: `Marked paid: ${who} · ${card.item}`, card: getCard(this.db, card.id) }
+    }
     if (req.action !== 'send' && req.action !== 'add_order') return { ok: false, message: 'Unknown action', card }
     if (card.status === 'unknown') {
       return { ok: false, message: `Not sure the last message reached ${who}. Check the chat on your phone, then tap Done.`, card }
@@ -192,6 +199,8 @@ export class CardService {
       return { ok: false, message: `Not sent: ${who} - ${reach.note}. Reply from your phone.`, card: getCard(this.db, card.id) }
     }
     // Nothing goes out (order only, no message): no window needed.
+    // "Paid" goes on the list only when the seller says so (she checked her bank), never on the customer's word.
+    this.db.prepare(`UPDATE cards SET send_paid = ? WHERE id = ?`).run(req.paid ? 1 : 0, card.id)
     if (!message) return this.fire(card.id, { action: 'add_order', text: '', quiet: true })
 
     const sendAt = this.now() + this.windowMs
@@ -264,8 +273,15 @@ export class CardService {
     let prefix = ''
     if (action === 'add_order') {
       this.db
-        .prepare(`INSERT INTO orders (chat_id, item, paid, source_message_id, created_at, updated_at) SELECT chat_id, item, paid, message_id, ?, ? FROM cards WHERE id = ?`)
+        .prepare(`INSERT INTO orders (chat_id, item, paid, source_message_id, created_at, updated_at) SELECT chat_id, item, COALESCE(send_paid, 0), message_id, ?, ? FROM cards WHERE id = ?`)
         .run(nowS, nowS, id)
+      // One sold: the stock count she gave goes down by one (at 0 it is sold out).
+      this.db
+        .prepare(
+          `UPDATE stock SET count = MAX(count - 1, 0), available = CASE WHEN count - 1 <= 0 THEN 0 ELSE available END, source = 'order', updated_at = ?
+            WHERE item = (SELECT item FROM cards WHERE id = ?) AND count IS NOT NULL`,
+        )
+        .run(nowS, id)
       this.onChanged()
       prefix = 'Order added · '
       const stopped = this.db.prepare(`SELECT 1 FROM optouts WHERE chat_id = ?`).get(card.chatId)

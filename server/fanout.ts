@@ -221,7 +221,9 @@ export class FanoutService {
       if (why === 'bought') p.why = 'bought'
       byChat.set(chatId, p)
     }
-    const narrow = (id: number) => (fact.only.length === 0 || fact.only.includes(id)) && !fact.except.includes(id)
+    const unsure = new Set(fact.unsure ?? [])
+    const narrowed = fact.narrowed ?? fact.only.length > 0
+    const narrow = (id: number) => (unsure.has(id) || !narrowed || fact.only.includes(id)) && !fact.except.includes(id)
     let headline = ''
     let arithmetic = ''
     const orders = this.openOrders().filter((o) => narrow(o.chat_id))
@@ -279,9 +281,15 @@ export class FanoutService {
     const reach = picks.map((p) => ({ p, r: reachFor(this.db, p.chatId, nowS, 'update') }))
     const order: Record<Channel, number> = { chat: 0, bot: 1, phone: 2 }
     reach.sort((a, b) => order[a.r.channel] - order[b.r.channel])
+    const unsure = new Set(fact.unsure ?? [])
+    const sameName = (name: string) => picks.filter((x) => x.name.toLowerCase() === name.toLowerCase()).length
+    const skipIns = this.db.prepare(`UPDATE fanout_recipients SET skip = 1 WHERE fanout_id = ? AND chat_id = ?`)
     reach.forEach(({ p, r: rr }, i) => {
       const text = messageFor(fact, p.name, langOf(this.recentIncoming(p.chatId)), p.items, p.tracking)
-      ins.run(id, i, p.chatId, p.name, rr.channel, rr.note, text, p.why, rr.channel === 'phone' ? 'not_sent' : 'pending')
+      const n = sameName(p.name)
+      const note = unsure.has(p.chatId) ? `${n > 1 ? `${n} customers called ${p.name}` : `more than one ${p.name}`} - tap if this one` : rr.note
+      ins.run(id, i, p.chatId, p.name, rr.channel, note, text, p.why, rr.channel === 'phone' ? 'not_sent' : 'pending')
+      if (unsure.has(p.chatId)) skipIns.run(id, p.chatId)
     })
     this.log(`fanout ${id} ${fact.kind}: ${picks.length} people`)
     return this.get(id)!
@@ -402,23 +410,28 @@ export class FanoutService {
         return { ok: true, message: 'Cancelled. Nothing was sent.', fanout: this.get(id) }
       }
       case 'remind': {
-        const phone = f.recipients.filter((r) => r.channel === 'phone' && !r.skip)
-        const nowS = Math.floor(nowMs / 1000)
-        let added = 0
-        for (const r of phone) {
-          const open = this.db
-            .prepare(`SELECT 1 FROM cards WHERE chat_id = ? AND kind = 'remind' AND draft = ? AND status IN ('pending','later')`)
-            .get(r.chatId, r.text)
-          if (open) continue
-          this.db
-            .prepare(`INSERT INTO cards (kind, chat_id, message_id, quote, draft, created_at, updated_at) VALUES ('remind', ?, 0, ?, ?, ?, ?)`)
-            .run(r.chatId, `tell from your phone (${r.note})`, r.text, nowS, nowS)
-          added++
-        }
+        const phone = f.recipients.filter((r) => (r.channel === 'phone' || r.status === 'failed') && !r.skip)
+        const added = this.remind(phone, Math.floor(nowMs / 1000))
         return { ok: true, message: phone.length ? `Reminder in your list: ${phone.map((r) => r.name).join(', ')}${added ? '' : ' (already there)'}` : 'Nobody to remind', fanout: this.get(id) }
       }
     }
     return { ok: false, message: 'Unknown action', fanout: f }
+  }
+
+  /** "Tell from your phone" cards with the exact text, one per person (never twice). */
+  private remind(rs: Array<{ chatId: number; text: string; note: string; error?: string }>, nowS: number): number {
+    let added = 0
+    for (const r of rs) {
+      const open = this.db
+        .prepare(`SELECT 1 FROM cards WHERE chat_id = ? AND kind = 'remind' AND draft = ? AND status IN ('pending','later')`)
+        .get(r.chatId, r.text)
+      if (open) continue
+      this.db
+        .prepare(`INSERT INTO cards (kind, chat_id, message_id, quote, draft, created_at, updated_at) VALUES ('remind', ?, 0, ?, ?, ?, ?)`)
+        .run(r.chatId, `tell from your phone (${r.error ?? r.note})`, r.text, nowS, nowS)
+      added++
+    }
+    return added
   }
 
   private arm(id: number, ms: number): void {
@@ -536,6 +549,11 @@ export class FanoutService {
         )
         .run(Math.floor(this.now() / 1000), id)
     }
+    // Whoever the update did not reach is never silently counted as told: a card to tell them waits in the list.
+    const missed = this.db
+      .prepare(`SELECT chat_id AS chatId, text, note, error FROM fanout_recipients WHERE fanout_id = ? AND skip = 0 AND status IN ('not_sent','failed')`)
+      .all(id) as Array<{ chatId: number; text: string; note: string; error: string | null }>
+    this.remind(missed.map((m) => ({ ...m, error: m.error ?? undefined })), Math.floor(this.now() / 1000))
     this.db.prepare(`UPDATE fanouts SET status = 'sent', finished_at = ?, updated_at = ? WHERE id = ?`).run(this.now(), this.now(), id)
     this.log(`fanout ${id} done: ${sent} sent`)
     this.onSent()

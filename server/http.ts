@@ -55,7 +55,7 @@ export interface AppServer extends Server {
 }
 
 const MAX_BODY = 64 * 1024
-const ACTIONS: CardAction[] = ['send', 'later', 'add_order', 'done', 'cancel']
+const ACTIONS: CardAction[] = ['send', 'later', 'add_order', 'done', 'cancel', 'mark_paid']
 const FANOUT_ACTIONS: FanoutAction[] = ['send', 'cancel', 'skip', 'unskip', 'later', 'remind']
 
 function safeEqual(a: string, b: string): boolean {
@@ -244,6 +244,7 @@ export function createAppServer(opts: ServerOptions): AppServer {
           clientActionId: body.clientActionId.slice(0, 80),
           text: body.text,
           shown: body.shown,
+          paid: body.paid === true,
         })
         log(`card ${m[1]} ${body.action} -> ${r.ok ? 'ok' : 'fail'}`)
         return send(res, 200, r)

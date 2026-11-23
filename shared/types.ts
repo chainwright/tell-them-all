@@ -8,8 +8,9 @@ export type Channel = 'chat' | 'bot' | 'phone'
  * reply: a plain holding reply · add_order: an order seen in the chat · remind: tell from the phone
  * answer: a question answered from the seller's own list · ask_again: asked again after an update
  * exception: not in the list (or a fact is missing): the seller answers by voice
+ * paid: a customer says they paid for an order on the list; only the seller marks it paid
  */
-export type CardKind = 'reply' | 'add_order' | 'remind' | 'answer' | 'ask_again' | 'exception'
+export type CardKind = 'reply' | 'add_order' | 'remind' | 'answer' | 'ask_again' | 'exception' | 'paid'
 
 /** What a customer's question is about. */
 export type Topic = 'stock' | 'shipping' | 'status' | 'price' | 'other'
@@ -37,7 +38,7 @@ export interface Card {
   channelNote: string
   /** For add_order cards: the item we think was ordered. */
   item?: string
-  /** For add_order cards: the customer said they paid. */
+  /** For add_order / paid cards: the customer SAYS they paid. Their claim, not a fact, until the seller confirms. */
   paid?: boolean
   topic?: Topic
   /** The row of the seller's own list the draft is built from ("Your list: blue mug - 2 left"). */
@@ -64,7 +65,7 @@ export interface InboxResponse {
   fanouts?: Fanout[]
 }
 
-export type CardAction = 'send' | 'later' | 'add_order' | 'done' | 'cancel'
+export type CardAction = 'send' | 'later' | 'add_order' | 'done' | 'cancel' | 'mark_paid'
 
 export interface ActionRequest {
   action: CardAction
@@ -77,6 +78,8 @@ export interface ActionRequest {
    * (stale) when its draft is not this text any more, so nothing unseen goes out.
    */
   shown?: string
+  /** add_order: the seller's own answer to "is it paid?" (checked her bank). Default: not paid. */
+  paid?: boolean
 }
 
 export interface ActionResponse {

@@ -255,13 +255,24 @@ function upsertOrderCard(
     )
     return open.id
   }
-  // The customer said "paid" for an order already on the list: mark it paid, no new card.
+  // The customer says "paid" for an order already on the list. That is their word, not a payment:
+  // one card asks the seller to check and mark it paid herself.
   const order = db
     .prepare(`SELECT id, paid FROM orders WHERE chat_id = ? AND item = ? AND status = 'open'`)
     .get(chatId, signal.item) as { id: number; paid: number } | undefined
   if (order) {
-    if (signal.paid && !order.paid) db.prepare(`UPDATE orders SET paid = 1, updated_at = ? WHERE id = ?`).run(now, order.id)
-    return 0
+    if (!signal.paid || order.paid) return 0
+    const claim = db
+      .prepare(`SELECT id FROM cards WHERE chat_id = ? AND kind = 'paid' AND item = ? AND status IN ('pending','later')`)
+      .get(chatId, signal.item) as { id: number } | undefined
+    if (claim) {
+      db.prepare(`UPDATE cards SET quote = ?, message_id = ?, status = 'pending', updated_at = ? WHERE id = ?`).run(text, messageRowId, now, claim.id)
+      return claim.id
+    }
+    const r = db
+      .prepare(`INSERT INTO cards (kind, chat_id, message_id, quote, draft, item, paid, created_at, updated_at) VALUES ('paid', ?, ?, ?, '', ?, 1, ?, ?)`)
+      .run(chatId, messageRowId, text, signal.item, now, now)
+    return Number(r.lastInsertRowid)
   }
   // A question card for the same chat ("is the blue mug available?") is superseded by the order card.
   db.prepare(`UPDATE cards SET status = 'done', updated_at = ? WHERE chat_id = ? AND kind IN ${QUESTION_KINDS} AND status IN ('pending','later')`).run(now, chatId)
