@@ -1,0 +1,38 @@
+{
+  "about": "Day 1 echo path. Dates <= 0 are seconds relative to load time (-600 = ten minutes ago). Names and ids are made up.",
+  "updates": [
+    {
+      "update_id": 1,
+      "business_connection": {
+        "id": "bc-demo-shop",
+        "user": { "id": 5000001, "first_name": "Olena", "username": "olena_ceramics_demo" },
+        "user_chat_id": 5000001,
+        "date": -86400,
+        "rights": { "can_reply": true },
+        "is_enabled": true
+      }
+    },
+    {
+      "update_id": 2,
+      "business_message": {
+        "business_connection_id": "bc-demo-shop",
+        "message_id": 11,
+        "date": -600,
+        "chat": { "id": 7001, "type": "private", "first_name": "Anna" },
+        "from": { "id": 7001, "first_name": "Anna" },
+        "text": "Hi! Has my mug shipped yet?"
+      }
+    },
+    {
+      "update_id": 3,
+      "business_message": {
+        "business_connection_id": "bc-demo-shop",
+        "message_id": 12,
+        "date": -300,
+        "chat": { "id": 7002, "type": "private", "first_name": "Олена" },
+        "from": { "id": 7002, "first_name": "Олена" },
+        "text": "Добрий день! Синя чашка ще є? Хочу дві."
+      }
+    }
+  ]
+}
