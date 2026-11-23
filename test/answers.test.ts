@@ -10,7 +10,7 @@ import { handleUpdate, retriageOpenCards } from '../server/ingest.ts'
 import { loadCatalogue } from '../server/orders.ts'
 import { inventedNumbers, loadShop, makeAnswerer } from '../server/answers.ts'
 import { buildShop, customerMessage, OWNER_ID, BC_ID, type DayFixture } from '../server/dayfixture.ts'
-import { FanoutService } from '../server/fanout.ts'
+import { FanoutService, shownOf } from '../server/fanout.ts'
 import { parseFact } from '../server/facts.ts'
 
 const fx = (p: string) => new URL(`../fixtures/${p}`, import.meta.url).pathname
@@ -115,7 +115,7 @@ test('asks again after an update: the card carries the exact text she was told, 
   assert.equal(c?.draft, told.text)
   assert.ok(c!.toldAt! < c!.askedAt!, 'told before she asked')
   const before = s.bot.sent.length
-  const res = await actOnCard(s.db, s.bot, c!.id, { action: 'send', clientActionId: 'resend-1' })
+  const res = await actOnCard(s.db, s.bot, c!.id, { action: 'send', clientActionId: 'resend-1', shown: c!.draft })
   assert.equal(res.ok, true)
   assert.equal(s.bot.sent.length, before + 1)
   assert.equal(s.bot.sent.at(-1)!.text, told.text)
@@ -130,7 +130,7 @@ test('a later update re-answers open questions: "sold out" turns "2 left" into s
   assert.match(c!.draft, /2 left/)
   const f = new FanoutService({ db: s.db, bot: s.bot, catalogue, cancelWindowMs: 0, sleep: async () => {}, onSent: () => retriageOpenCards(s.db, s.ingest.answer!) })
   const out = f.create(parseFact('blue mugs sold out', { catalogue, customers: f.customers() })!)
-  await f.act(out.id, { action: 'send', clientActionId: 'so-1' })
+  await f.act(out.id, { action: 'send', clientActionId: 'so-1', shown: shownOf(out) })
   await new Promise((r) => setTimeout(r, 10))
   await f.settle(out.id)
   f.stop()
@@ -145,7 +145,7 @@ test('"thanks!" makes no card; anything else off-list is an exception card to an
   assert.equal(listInbox(s.db).length, 0)
   const { r, c } = card(s, 2, 'Can you make a mug with my dog on it?')
   assert.deepEqual([r.intent, c?.kind, c?.missing, c?.draft], ['exception:other', 'exception', 'Not in your list', ''])
-  const refused = await actOnCard(s.db, s.bot, c!.id, { action: 'send', clientActionId: 'x1' })
+  const refused = await actOnCard(s.db, s.bot, c!.id, { action: 'send', clientActionId: 'x1', shown: c!.draft })
   assert.equal(refused.ok, false, 'nothing to send until she answers')
   const said = await actOnCard(s.db, s.bot, c!.id, { action: 'send', clientActionId: 'x2', text: 'Yes, custom mugs take two weeks.' })
   assert.equal(said.ok, true)

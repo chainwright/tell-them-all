@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import { openDb, type Db } from './db.ts'
 import { handleUpdate, type IngestOptions, type IngestResult } from './ingest.ts'
 import { FakeBotApi } from './telegram/botApi.ts'
-import { FanoutService } from './fanout.ts'
+import { FanoutService, shownOf } from './fanout.ts'
 import { parseFact } from './facts.ts'
 import { makeOrderDetector, type CatalogueItem } from './orders.ts'
 import { makeAnswerer, seedStock, type ShopFacts } from './answers.ts'
@@ -134,7 +134,7 @@ export async function buildShop(fx: DayFixture, facts: ShopFacts, opts: { db?: D
     const fact = parseFact(said, { catalogue, customers: fanouts.customers() })
     if (!fact) throw new Error(`fixture update is not a fact: ${said}`)
     const f = fanouts.create(fact)
-    await fanouts.act(f.id, { action: 'send', clientActionId: `fixture-${f.id}` })
+    await fanouts.act(f.id, { action: 'send', clientActionId: `fixture-${f.id}`, shown: shownOf(f) })
     await new Promise((r) => setTimeout(r, 5))
     await fanouts.settle(f.id)
   }

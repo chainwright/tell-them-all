@@ -7,7 +7,7 @@ import { handleUpdate } from '../server/ingest.ts'
 import { loadCatalogue, makeOrderDetector } from '../server/orders.ts'
 import { loadFixture, loadFixtureOrders, seedOrders } from '../server/fixtures.ts'
 import { FakeBotApi, TelegramApiError } from '../server/telegram/botApi.ts'
-import { FanoutService, resultLine } from '../server/fanout.ts'
+import { FanoutService, resultLine, shownOf } from '../server/fanout.ts'
 import { parseFact } from '../server/facts.ts'
 import { createAppServer } from '../server/http.ts'
 import { FakeTranscriber, chunkPcm, wavToPcm } from '../server/voice/transcriber.ts'
@@ -59,7 +59,7 @@ test('"batch shipped": nine paid orders, split 6 bot · 2 chat · 1 phone, nobod
 test('Send -> 5 s window -> sequential send; every reachable customer gets their own text once', async () => {
   const { db, bot, f } = service()
   const out = fact(f, 'batch shipped')
-  const r = await f.act(out.id, { action: 'send', clientActionId: 's1' })
+  const r = await f.act(out.id, { action: 'send', clientActionId: 's1', shown: shownOf(out) })
   assert.equal(r.ok, true)
   assert.equal(r.fanout?.status, 'scheduled')
   assert.equal(bot.sent.length, 0, 'nothing before the cancel window ends')
@@ -78,7 +78,7 @@ test('Send -> 5 s window -> sequential send; every reachable customer gets their
   const open = db.prepare(`SELECT COUNT(*) AS n FROM orders WHERE status = 'open'`).get() as { n: number }
   assert.equal(open.n, 0)
   // Same client id again: no second send.
-  await f.act(out.id, { action: 'send', clientActionId: 's1' })
+  await f.act(out.id, { action: 'send', clientActionId: 's1', shown: shownOf(out) })
   await wait(60)
   assert.equal(bot.sent.length, 8)
 })
@@ -86,14 +86,14 @@ test('Send -> 5 s window -> sequential send; every reachable customer gets their
 test('cancel inside the window sends nothing; cancel after it is refused', async () => {
   const { bot, f } = service()
   const out = fact(f, 'batch shipped')
-  await f.act(out.id, { action: 'send', clientActionId: 's' })
+  await f.act(out.id, { action: 'send', clientActionId: 's', shown: shownOf(out) })
   const c = await f.act(out.id, { action: 'cancel', clientActionId: 'c' })
   assert.deepEqual([c.ok, c.fanout?.status], [true, 'cancelled'])
   await wait(80)
   assert.equal(bot.sent.length, 0)
 
   const again = fact(f, 'batch shipped')
-  await f.act(again.id, { action: 'send', clientActionId: 's2' })
+  await f.act(again.id, { action: 'send', clientActionId: 's2', shown: shownOf(again) })
   await wait(60)
   await f.settle(again.id)
   const late = await f.act(again.id, { action: 'cancel', clientActionId: 'c2' })
@@ -108,7 +108,7 @@ test('429: waits retry_after and sends the same person again, in order', async (
   bot.failNext(new TelegramApiError(429, 'Too Many Requests: retry after 1', 1))
   const { f } = service(undefined, bot, { sleep: async (ms) => void waits.push(ms) })
   const out = fact(f, 'batch shipped')
-  await f.act(out.id, { action: 'send', clientActionId: 's' })
+  await f.act(out.id, { action: 'send', clientActionId: 's', shown: shownOf(out) })
   await wait(60)
   await f.settle(out.id)
   assert.deepEqual(waits, [2100, 1100])
@@ -122,7 +122,7 @@ test('a non-429 error marks one person failed and the rest still go out', async 
   bot.failNext(new TelegramApiError(403, 'Forbidden: bot was blocked by the user'))
   const { f } = service(undefined, bot)
   const out = fact(f, 'batch shipped')
-  await f.act(out.id, { action: 'send', clientActionId: 's' })
+  await f.act(out.id, { action: 'send', clientActionId: 's', shown: shownOf(out) })
   await wait(60)
   await f.settle(out.id)
   const done = f.get(out.id)!
@@ -137,7 +137,7 @@ test('preview: removing a name changes the count; removed people get nothing and
   const jonas = out.recipients.find((r) => r.name === 'Jonas')!
   const s = await f.act(out.id, { action: 'skip', clientActionId: 'k', chatId: jonas.chatId })
   assert.equal(s.fanout?.split, 'Send 8: 6 bot · 1 chat · 1 phone')
-  await f.act(out.id, { action: 'send', clientActionId: 's' })
+  await f.act(out.id, { action: 'send', clientActionId: 's', shown: shownOf(s.fanout!) })
   await wait(60)
   await f.settle(out.id)
   assert.equal(bot.sent.length, 7)
@@ -188,7 +188,7 @@ test('the server finishes an accepted send with no client connected, and resumes
   const bot = new FakeBotApi()
   const a = new FanoutService({ db, bot, catalogue, cancelWindowMs: 40 })
   const out = fact(a, 'batch shipped')
-  await a.act(out.id, { action: 'send', clientActionId: 's' })
+  await a.act(out.id, { action: 'send', clientActionId: 's', shown: shownOf(out) })
   a.stop() // the process dies inside the cancel window
   const b = new FanoutService({ db, bot, catalogue, cancelWindowMs: 40 })
   b.resume()
@@ -227,7 +227,7 @@ test('HTTP: PCM chunks -> /api/voice -> STT -> fan-out card -> send -> all sent'
     assert.equal(end.fanout?.headline, '9 orders -> SHIPPED')
     const inbox = (await (await fetch(`${base}/api/inbox`)).json()) as { fanouts: Fanout[] }
     assert.equal(inbox.fanouts[0].id, end.fanout?.id)
-    const s = (await post(`/api/fanouts/${end.fanout!.id}/action`, { action: 'send', clientActionId: 'x' })) as unknown as FanoutActionResponse
+    const s = (await post(`/api/fanouts/${end.fanout!.id}/action`, { action: 'send', clientActionId: 'x', shown: shownOf(end.fanout!) })) as unknown as FanoutActionResponse
     assert.equal(s.fanout?.status, 'scheduled')
     await wait(60)
     await server.fanouts.settle(end.fanout!.id)

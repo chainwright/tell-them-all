@@ -53,7 +53,7 @@ test('a click with no index (simulator sysEvent) falls back to the first row; it
 test('Send emits one act effect and shows progress; Later is its own action', () => {
   const s: State = { ...inbox([card(1)]), screen: { name: 'card', cardId: 1 } }
   const send = reduce(s, { type: 'click', index: 0 })
-  assert.deepEqual(send.effects, [{ type: 'act', cardId: 1, action: 'send' }])
+  assert.deepEqual(send.effects, [{ type: 'act', cardId: 1, action: 'send', shown: 'Hi C1, yes!' }])
   assert.equal(send.state.screen.name, 'result')
   assert.deepEqual(reduce(s, { type: 'click', index: 2 }).effects, [{ type: 'act', cardId: 1, action: 'later' }])
 })

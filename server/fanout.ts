@@ -374,8 +374,15 @@ export class FanoutService {
         return { ok: true, message: 'Saved for later', fanout: this.get(id) }
       case 'send': {
         if (!editable) return { ok: f.status !== 'cancelled', message: f.status === 'cancelled' ? 'This update was cancelled' : 'Already sending', fanout: f }
-        const n = f.recipients.filter((r) => !r.skip && r.channel !== 'phone').length
+        const live = f.recipients.filter((r) => !r.skip && r.channel !== 'phone')
+        const n = live.length
         if (n === 0) return { ok: false, message: 'Nobody here can be messaged from the glasses', fanout: f }
+        // Every message that would go out must be one the glasses showed, word for word, and no more.
+        const key = (xs: Array<{ chatId: number; text: string }>) => JSON.stringify(xs.map((x) => [x.chatId, x.text]).sort((a, b) => Number(a[0]) - Number(b[0])))
+        if (!req.shown || key(req.shown) !== key(live)) {
+          this.log(`fanout ${id} send refused: not what the glasses showed`)
+          return { ok: false, stale: true, message: 'The update changed - look again', fanout: f }
+        }
         const sendAt = nowMs + this.windowMs
         set(', send_at = ?, accepted_at = ?').run('scheduled', nowMs, sendAt, nowMs, id)
         this.arm(id, this.windowMs)
@@ -533,6 +540,11 @@ export class FanoutService {
     this.log(`fanout ${id} done: ${sent} sent`)
     this.onSent()
   }
+}
+
+/** What the glasses show before Send: every message that would go out (used by scripts that approve on the seller's behalf). */
+export function shownOf(f: Fanout): Array<{ chatId: number; text: string }> {
+  return f.recipients.filter((r) => !r.skip && r.channel !== 'phone').map((r) => ({ chatId: r.chatId, text: r.text }))
 }
 
 /** One line for the glasses after the send. */

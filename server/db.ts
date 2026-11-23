@@ -116,6 +116,15 @@ CREATE TABLE IF NOT EXISTS stock (
   source TEXT NOT NULL,
   updated_at INTEGER NOT NULL
 );
+-- One row per approved one-to-one message (card + exact text). Claimed before the call to
+-- Telegram, so the same approved message never goes out twice, even after a timeout.
+CREATE TABLE IF NOT EXISTS sends (
+  key TEXT PRIMARY KEY,
+  card_id INTEGER NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('sending', 'sent', 'failed', 'unknown')),
+  tg_message_id INTEGER,
+  at INTEGER NOT NULL
+);
 -- Customers who replied STOP: no automated updates, on any channel.
 CREATE TABLE IF NOT EXISTS optouts (
   chat_id INTEGER PRIMARY KEY,
@@ -130,6 +139,13 @@ const CARD_COLUMNS: Array<[string, string]> = [
   ['missing', 'TEXT'],
   ['told_text', 'TEXT'],
   ['told_at', 'INTEGER'],
+  // Send / add-order accepted and waiting out the cancel window (ms), and what exactly goes out.
+  ['send_at', 'INTEGER'],
+  ['send_text', 'TEXT'],
+  ['send_action', 'TEXT'],
+  ['send_paid', 'INTEGER'],
+  ['prev_status', 'TEXT'],
+  ['result', 'TEXT'],
 ]
 
 export function openDb(path: string): Db {

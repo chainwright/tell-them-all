@@ -6,7 +6,7 @@ import { FakeBotApi } from './telegram/botApi.ts'
 import type { TgUpdate } from './telegram/types.ts'
 import { handleUpdate, retriageOpenCards, type IngestOptions } from './ingest.ts'
 import { seedStock } from './answers.ts'
-import { actOnCard, listInbox, shopConnected } from './cards.ts'
+import { CardService, listInbox, shopConnected } from './cards.ts'
 import { listOrders, type CatalogueItem } from './orders.ts'
 import { FanoutService } from './fanout.ts'
 import { parseFact, sttPrompt } from './facts.ts'
@@ -44,15 +44,18 @@ export interface ServerOptions {
   /** One-to-many updates; built from db + bot when not given. */
   fanouts?: FanoutService
   cancelWindowMs?: number
+  /** One-to-one actions (Send / add order with the cancel window); built from db + bot when not given. */
+  cards?: CardService
 }
 
 export interface AppServer extends Server {
   fanouts: FanoutService
+  cards: CardService
   voice: VoiceSessions
 }
 
 const MAX_BODY = 64 * 1024
-const ACTIONS: CardAction[] = ['send', 'later', 'add_order', 'done']
+const ACTIONS: CardAction[] = ['send', 'later', 'add_order', 'done', 'cancel']
 const FANOUT_ACTIONS: FanoutAction[] = ['send', 'cancel', 'skip', 'unskip', 'later', 'remind']
 
 function safeEqual(a: string, b: string): boolean {
@@ -91,6 +94,8 @@ export function createAppServer(opts: ServerOptions): AppServer {
   const fanouts =
     opts.fanouts ?? new FanoutService({ db: opts.db, bot: opts.bot, catalogue, cancelWindowMs: opts.cancelWindowMs, log, onSent })
   fanouts.resume()
+  const cards = opts.cards ?? new CardService({ db: opts.db, bot: opts.bot, windowMs: opts.cancelWindowMs, log, onChanged: onSent })
+  cards.resume()
   const voice = new VoiceSessions()
 
   /** Speech-to-text, then (for a fact) the draft update. Audio is dropped after this. */
@@ -212,24 +217,33 @@ export function createAppServer(opts: ServerOptions): AppServer {
           return send(res, 400, { ok: false, message: 'bad action' })
         }
         if (body.chatId !== undefined && typeof body.chatId !== 'number') return send(res, 400, { ok: false, message: 'bad chatId' })
-        const r = await fanouts.act(Number(fm[1]), { action: body.action, clientActionId: body.clientActionId.slice(0, 80), chatId: body.chatId })
+        const shown = Array.isArray(body.shown)
+          ? body.shown.filter((x) => x && typeof x.chatId === 'number' && typeof x.text === 'string').slice(0, 500)
+          : undefined
+        const r = await fanouts.act(Number(fm[1]), { action: body.action, clientActionId: body.clientActionId.slice(0, 80), chatId: body.chatId, shown })
         log(`fanout ${fm[1]} ${body.action} -> ${r.ok ? 'ok' : 'fail'}`)
         return send(res, 200, r)
       }
       if (path === '/api/orders' && req.method === 'GET') return send(res, 200, listOrders(opts.db))
+      const cm = /^\/api\/cards\/(\d+)$/.exec(path)
+      if (cm && req.method === 'GET') {
+        const c = cards.get(Number(cm[1]))
+        return c ? send(res, 200, c) : send(res, 404, { ok: false })
+      }
       const m = /^\/api\/cards\/(\d+)\/action$/.exec(path)
       if (m && req.method === 'POST') {
         const body = (await readJson(req)) as Partial<ActionRequest>
         if (!body.action || !ACTIONS.includes(body.action) || typeof body.clientActionId !== 'string' || !body.clientActionId) {
           return send(res, 400, { ok: false, message: 'bad action' })
         }
-        if (body.text !== undefined && (typeof body.text !== 'string' || body.text.length > 4096)) {
-          return send(res, 400, { ok: false, message: 'bad text' })
+        for (const f of [body.text, body.shown]) {
+          if (f !== undefined && (typeof f !== 'string' || f.length > 4096)) return send(res, 400, { ok: false, message: 'bad text' })
         }
-        const r = await actOnCard(opts.db, opts.bot, Number(m[1]), {
+        const r = await cards.act(Number(m[1]), {
           action: body.action,
           clientActionId: body.clientActionId.slice(0, 80),
           text: body.text,
+          shown: body.shown,
         })
         log(`card ${m[1]} ${body.action} -> ${r.ok ? 'ok' : 'fail'}`)
         return send(res, 200, r)
@@ -248,7 +262,11 @@ export function createAppServer(opts: ServerOptions): AppServer {
     })
   }) as AppServer
   server.fanouts = fanouts
+  server.cards = cards
   server.voice = voice
-  server.on('close', () => fanouts.stop())
+  server.on('close', () => {
+    fanouts.stop()
+    cards.stop()
+  })
   return server
 }

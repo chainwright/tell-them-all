@@ -7,7 +7,7 @@ import { actOnCard, listInbox } from '../server/cards.ts'
 import { listOrders, loadCatalogue, makeOrderDetector } from '../server/orders.ts'
 import { FakeBotApi } from '../server/telegram/botApi.ts'
 import { loadFixture } from '../server/fixtures.ts'
-import { view, type State } from '../app/src/screens.ts'
+import { reduce, view, type State } from '../app/src/screens.ts'
 
 const path = (p: string) => new URL(`../fixtures/${p}`, import.meta.url).pathname
 const detect = makeOrderDetector(loadCatalogue(path('catalogue.demo.json')))
@@ -54,7 +54,7 @@ test('fixture week: accepting every card gives exactly the expected order list',
   const db = week()
   const bot = new FakeBotApi()
   for (const c of listInbox(db).filter((c) => c.kind === 'add_order')) {
-    const r = await actOnCard(db, bot, c.id, { action: 'add_order', clientActionId: `a${c.id}` })
+    const r = await actOnCard(db, bot, c.id, { action: 'add_order', clientActionId: `a${c.id}`, shown: c.draft })
     assert.equal(r.ok, true, r.message)
   }
   const { orders } = listOrders(db)
@@ -70,7 +70,7 @@ test('order confirmation: deep link, privacy line, STOP; nobody dropped silently
   const bot = new FakeBotApi()
   const results: Record<string, string> = {}
   for (const c of listInbox(db).filter((c) => c.kind === 'add_order')) {
-    results[c.customer] = (await actOnCard(db, bot, c.id, { action: 'add_order', clientActionId: `a${c.id}` })).message
+    results[c.customer] = (await actOnCard(db, bot, c.id, { action: 'add_order', clientActionId: `a${c.id}`, shown: c.draft })).message
   }
   assert.deepEqual(bot.sent.map((m) => m.chat_id).sort(), [7101, 7103, 7105, 7106])
   const anna = bot.sent.find((m) => m.chat_id === 7101)!
@@ -86,7 +86,7 @@ test('order confirmation: deep link, privacy line, STOP; nobody dropped silently
 test('recipient split for the open orders: bot · chat · phone, with the 24 h rule', async () => {
   const db = week()
   const bot = new FakeBotApi()
-  for (const c of listInbox(db).filter((c) => c.kind === 'add_order')) await actOnCard(db, bot, c.id, { action: 'add_order', clientActionId: `a${c.id}` })
+  for (const c of listInbox(db).filter((c) => c.kind === 'add_order')) await actOnCard(db, bot, c.id, { action: 'add_order', clientActionId: `a${c.id}`, shown: c.draft })
   assert.equal(listOrders(db).split, 'Send 6: 4 chat · 2 phone')
   const lena = listOrders(db).orders.find((o) => o.customer === 'Lena')!
   assert.equal(lena.channel, 'phone')
@@ -100,7 +100,7 @@ test('a second "paid" for an order already on the list marks it paid, no new car
   const db = week()
   const bot = new FakeBotApi()
   const maria = listInbox(db).find((c) => c.customer === 'Марія')!
-  await actOnCard(db, bot, maria.id, { action: 'add_order', clientActionId: 'm1' })
+  await actOnCard(db, bot, maria.id, { action: 'add_order', clientActionId: 'm1', shown: maria.draft })
   handleUpdate(
     db,
     {
@@ -120,10 +120,12 @@ test('a second "paid" for an order already on the list marks it paid, no new car
 test('glasses: an add-order card says what goes on the list and offers our own actions', () => {
   const cards = listInbox(week())
   const anna = cards.find((c) => c.customer === 'Anna')!
-  const s: State = { screen: { name: 'card', cardId: anna.id }, cards, shopConnected: true }
+  let s: State = { screen: { name: 'card', cardId: anna.id }, cards, shopConnected: true }
+  assert.match(view(s).text, /Add to orders: blue mug · paid/)
+  // A long confirmation is split into pages; the actions are on the last one.
+  for (let i = 0; i < 4 && !view(s).items; i++) s = reduce(s, { type: 'scroll', dir: 'down' }).state
   const v = view(s)
   assert.deepEqual(v.items, ['Add order + tell Anna', 'Edit', 'Later'])
-  assert.match(v.text, /Add to orders: blue mug · paid/)
   assert.doesNotMatch(v.text, /✅/)
   const lena = cards.find((c) => c.customer === 'Lena')!
   assert.deepEqual(view({ ...s, screen: { name: 'card', cardId: lena.id } }).items, ['Add order, no message', 'Later'])

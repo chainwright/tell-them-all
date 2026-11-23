@@ -14,7 +14,14 @@ export type CardKind = 'reply' | 'add_order' | 'remind' | 'answer' | 'ask_again'
 /** What a customer's question is about. */
 export type Topic = 'stock' | 'shipping' | 'status' | 'price' | 'other'
 
-export type CardStatus = 'pending' | 'later' | 'done' | 'failed'
+/**
+ * scheduled: Send tapped, inside the cancel window · sending: the call to Telegram is running
+ * unknown: the call did not answer (timeout, network): it may or may not have gone out, so it is never sent again on its own
+ */
+export type CardStatus = 'pending' | 'later' | 'done' | 'failed' | 'scheduled' | 'sending' | 'unknown'
+
+/** Send and add-order wait this long before anything goes out; double tap cancels. Same as a fan-out. */
+export const CANCEL_WINDOW_MS = 5000
 
 export interface Card {
   id: number
@@ -44,6 +51,10 @@ export interface Card {
   askedAt?: number
   status: CardStatus
   createdAt: number
+  /** status 'scheduled': milliseconds left in the cancel window. */
+  msLeft?: number
+  /** The outcome of the last Send / Add, written for the glasses ("Sent to Anna from your Telegram"). */
+  result?: string
 }
 
 export interface InboxResponse {
@@ -53,14 +64,19 @@ export interface InboxResponse {
   fanouts?: Fanout[]
 }
 
-export type CardAction = 'send' | 'later' | 'add_order' | 'done'
+export type CardAction = 'send' | 'later' | 'add_order' | 'done' | 'cancel'
 
 export interface ActionRequest {
   action: CardAction
   /** Client-generated id; the server applies each id at most once. */
   clientActionId: string
-  /** Optional replacement text (from Edit). */
+  /** Replacement text (from Edit by voice): exactly what the glasses showed, and what goes out. */
   text?: string
+  /**
+   * Send / add_order without `text`: the exact draft the glasses showed. The server refuses
+   * (stale) when its draft is not this text any more, so nothing unseen goes out.
+   */
+  shown?: string
 }
 
 export interface ActionResponse {
@@ -68,6 +84,8 @@ export interface ActionResponse {
   /** Short line for the glasses, e.g. "Sent to Anna via chat". */
   message: string
   card?: Card
+  /** The card changed since the glasses drew it: nothing was sent, show the fresh card. */
+  stale?: boolean
 }
 
 // ---- one-to-many updates ("batch shipped") ----
@@ -121,12 +139,16 @@ export interface FanoutActionRequest {
   clientActionId: string
   /** For skip / unskip. */
   chatId?: number
+  /** Send: every message the glasses showed (who, exact text). Refused as stale if it is not what would go out. */
+  shown?: Array<{ chatId: number; text: string }>
 }
 
 export interface FanoutActionResponse {
   ok: boolean
   message: string
   fanout?: Fanout
+  /** The update changed since the glasses drew it: nothing was sent. */
+  stale?: boolean
 }
 
 export type VoicePurpose = 'fact' | 'reply'

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { reduce, view, withCards, type State } from '../app/src/screens.ts'
+import { reduce, sendable, view, withCards, type State } from '../app/src/screens.ts'
 import { VoiceUplink, toBytes, FLUSH_BYTES, type VoiceTransport } from '../app/src/voice.ts'
 import type { Fanout, FanoutRecipient, VoiceEndResponse } from '../shared/types.ts'
 
@@ -49,23 +49,27 @@ test('hold on the list = say an update; release ends the phrase; double tap whil
   assert.match(view(r.state).text, /Working out who to tell/)
 })
 
-test('heard a fact -> the fan-out card: header, count, split, who is not sent, first message, our own actions', () => {
+test('heard a fact -> the fan-out card: what was heard, what it means, every name, who is not sent; preview first', () => {
   const s: State = { ...inbox(), screen: { name: 'say', listening: false, heardMs: 900, thinking: true } }
   const res: VoiceEndResponse = { ok: true, transcript: 'batch shipped.', message: '', fanout: batch(), seconds: 0.9, sttMs: 1100 }
   const r = reduce(s, { type: 'heard', res })
   assert.deepEqual(r.state.screen, { name: 'fanout', id: 5 })
   const v = view(r.state)
-  assert.deepEqual(v.text.split('\n'), [
-    'You said: "batch shipped."',
-    '9 orders -> SHIPPED',
-    'Send 9: 6 bot · 2 chat · 1 phone',
-    'Not sent: Lena - quiet 24 h+, not on shop bot',
-    '"Hi Anna, your order shipped today!"',
-  ])
-  for (const line of v.text.split('\n')) assert.ok(line.length <= 46, line)
-  assert.deepEqual(v.items, ['Send to 8', 'Preview all 9', 'Later'])
+  const lines = v.text.split('\n')
+  assert.equal(lines[0], 'You said: "batch shipped."')
+  assert.equal(lines[1], '9 orders -> SHIPPED')
+  for (const n of ['Anna', 'Jonas', 'Priya', 'Sara', 'Tom', 'Marta', 'Олег', 'Марія', 'Lena']) assert.ok(v.text.includes(n), `${n} named`)
+  assert.doesNotMatch(v.text, /\+\d/, 'no hidden names')
+  for (const line of lines) assert.ok(line.length <= 52, line)
+  assert.deepEqual(v.items, ['See all 9 messages', 'Later'])
   assert.deepEqual(v.menu, [])
 })
+
+const seenAll = (st: State): State => {
+  let x: State = { ...st, screen: { name: 'preview', id: 5, index: 0 } }
+  for (let i = 0; i < 9; i++) x = reduce(x, { type: 'scroll', dir: 'down' }).state
+  return { ...x, screen: { name: 'fanout', id: 5 } }
+}
 
 test('a phrase that is not a fact stays on the say screen with what was heard', () => {
   const s: State = { ...inbox(), screen: { name: 'say', listening: false, heardMs: 900, thinking: true } }
@@ -73,9 +77,9 @@ test('a phrase that is not a fact stays on the say screen with what was heard', 
   assert.match(view(r.state).text, /Not an update I know/)
 })
 
-test('preview: swipe through all 9, tap removes a name (and puts it back), Lena offers remind me', () => {
+test('preview: swipe through all 9 to the summary, tap removes a name (and puts it back), Lena offers remind me', () => {
   let s: State = { ...inbox([batch()]), screen: { name: 'fanout', id: 5 } }
-  s = reduce(s, { type: 'click', index: 1 }).state
+  s = reduce(s, { type: 'click', index: 0 }).state
   assert.deepEqual(s.screen, { name: 'preview', id: 5, index: 0 })
   const seen: string[] = []
   for (let i = 0; i < 9; i++) {
@@ -84,28 +88,28 @@ test('preview: swipe through all 9, tap removes a name (and puts it back), Lena 
     seen.push(v.text.split('\n')[0])
     s = reduce(s, { type: 'scroll', dir: 'down' }).state
   }
-  assert.equal(seen.length, 9)
   assert.equal(seen[0], '1/9 · Anna · your chat')
   assert.equal(seen[8], '9/9 · Lena · phone only')
-  assert.deepEqual(s.screen, { name: 'preview', id: 5, index: 0 }, 'wraps around')
+  assert.deepEqual(s.screen, { name: 'preview', id: 5, index: 9 }, 'the summary after the last message')
+  assert.deepEqual(view(s).items, ['Send to 8', 'Later'])
   s = reduce(s, { type: 'scroll', dir: 'up' }).state
   assert.match(view(s).text, /Not sent: quiet 24 h\+[\s\S]*tap = remind me/)
   assert.deepEqual(reduce(s, { type: 'click' }).effects, [{ type: 'fanout_act', id: 5, action: 'remind' }])
-  s = reduce(s, { type: 'scroll', dir: 'down' }).state
-  s = reduce(s, { type: 'scroll', dir: 'down' }).state // Jonas
+  for (let i = 0; i < 7; i++) s = reduce(s, { type: 'scroll', dir: 'up' }).state // Jonas
+  assert.match(view(s).text, /^2\/9 · Jonas/)
   const rm = reduce(s, { type: 'click' })
   assert.deepEqual(rm.effects, [{ type: 'fanout_act', id: 5, action: 'skip', chatId: 2 }])
   assert.match(view(rm.state).text, /REMOVED/)
   const back = reduce(rm.state, { type: 'double' })
   assert.deepEqual(back.state.screen, { name: 'fanout', id: 5 })
-  assert.deepEqual(view(back.state).items?.[0], 'Send to 7')
+  assert.deepEqual(view(back.state).items?.[0], 'Send to 7', 'leaving someone out keeps the rest seen')
   assert.deepEqual(reduce(rm.state, { type: 'click' }).effects, [{ type: 'fanout_act', id: 5, action: 'unskip', chatId: 2 }])
 })
 
 test('Send: 5 s countdown with double tap = cancel, then progress, then the result with Remind me', () => {
-  let s: State = { ...inbox([batch()]), screen: { name: 'fanout', id: 5 } }
+  let s: State = seenAll({ ...inbox([batch()]), screen: { name: 'fanout', id: 5 } })
   const send = reduce(s, { type: 'click', index: 0 })
-  assert.deepEqual(send.effects, [{ type: 'fanout_act', id: 5, action: 'send' }, { type: 'watch', id: 5 }])
+  assert.deepEqual(send.effects, [{ type: 'fanout_act', id: 5, action: 'send', shown: sendable(batch()).map((r) => ({ chatId: r.chatId, text: r.text })) }, { type: 'watch', id: 5 }])
   s = reduce(send.state, { type: 'fanout', fanout: batch({ status: 'scheduled', msLeft: 5000 }), at: 1000 }).state
   assert.deepEqual(s.screen, { name: 'sending', id: 5, deadline: 6000 })
   assert.match(view(s, 1000).text, /^Sending to 8 in 5s/)
@@ -121,7 +125,7 @@ test('Send: 5 s countdown with double tap = cancel, then progress, then the resu
   })
   s = reduce(s, { type: 'fanout', fanout: sent }).state
   const v = view(s)
-  assert.deepEqual(v.text.split('\n'), ['8 messaged - orders updated', 'Not sent: Lena - quiet 24 h+, not on shop bot'])
+  assert.equal(v.text.replace(/\n/g, ' '), '8 messaged - orders updated Not sent: Lena - quiet 24 h+, not on shop bot')
   assert.deepEqual(v.items, ['OK', 'Remind me: Lena'])
   assert.deepEqual(reduce(s, { type: 'click', index: 1 }).effects, [{ type: 'fanout_act', id: 5, action: 'remind' }, { type: 'refresh' }])
 

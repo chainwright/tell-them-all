@@ -72,11 +72,11 @@ test('Send goes through the business connection once, even if the client retries
   const db = seeded()
   const bot = new FakeBotApi()
   const card = listInbox(db)[0]
-  const req = { action: 'send' as const, clientActionId: 'tap-1' }
+  const req = { action: 'send' as const, clientActionId: 'tap-1', shown: card.draft }
   const a = await actOnCard(db, bot, card.id, req)
   const b = await actOnCard(db, bot, card.id, req)
   assert.equal(a.ok, true)
-  assert.equal(a.message, 'Sent to Anna via chat')
+  assert.equal(a.message, 'Sent to Anna from your Telegram')
   assert.deepEqual(b, JSON.parse(JSON.stringify(a)))
   assert.equal(bot.sent.length, 1)
   assert.equal(bot.sent[0].business_connection_id, 'bc-demo-shop')
@@ -110,14 +110,14 @@ test('24 h rule: no business reply to a chat quiet for a day; the shop bot takes
   const jonas = listInbox(db).find((c) => c.chatId === 7003)!
   assert.equal(jonas.channel, 'phone')
   const bot = new FakeBotApi()
-  const r = await actOnCard(db, bot, jonas.id, { action: 'send', clientActionId: 'j1' })
+  const r = await actOnCard(db, bot, jonas.id, { action: 'send', clientActionId: 'j1', shown: jonas.draft })
   assert.equal(r.ok, false)
   assert.match(r.message, /Not sent: Jonas/)
   assert.equal(bot.sent.length, 0)
 
   handleUpdate(db, { update_id: 40, message: { message_id: 1, date: now(), chat: { id: 7003, type: 'private', first_name: 'Jonas' }, text: '/start c7003' } })
   assert.equal(reachFor(db, 7003, now(), 'reply').channel, 'bot')
-  const r2 = await actOnCard(db, bot, jonas.id, { action: 'send', clientActionId: 'j2' })
+  const r2 = await actOnCard(db, bot, jonas.id, { action: 'send', clientActionId: 'j2', shown: jonas.draft })
   assert.equal(r2.ok, true)
   assert.equal(bot.sent[0].business_connection_id, undefined)
 })
@@ -143,7 +143,7 @@ test('a failed send keeps the card in the list', async () => {
   const bot = new FakeBotApi()
   bot.failNext(new TelegramApiError(403, 'Forbidden: bot was blocked by the user'))
   const card = listInbox(db)[0]
-  const r = await actOnCard(db, bot, card.id, { action: 'send', clientActionId: 'f1' })
+  const r = await actOnCard(db, bot, card.id, { action: 'send', clientActionId: 'f1', shown: card.draft })
   assert.equal(r.ok, false)
   assert.equal(listInbox(db).find((c) => c.id === card.id)?.status, 'failed')
 })
@@ -186,7 +186,7 @@ async function withServer(opts: Partial<Parameters<typeof createAppServer>[0]>, 
 }
 
 test('HTTP: webhook -> inbox -> tap Send, with CORS for the app origin', async () => {
-  await withServer({ webhookSecret: 'hook-secret' }, async (base, bot) => {
+  await withServer({ webhookSecret: 'hook-secret', cancelWindowMs: 40 }, async (base, bot) => {
     for (const u of loadFixture(FIXTURE)) {
       const r = await fetch(`${base}/telegram/webhook`, {
         method: 'POST',
@@ -204,15 +204,22 @@ test('HTTP: webhook -> inbox -> tap Send, with CORS for the app origin', async (
     const other = await fetch(`${base}/api/inbox`, { headers: { Origin: 'https://evil.example' } })
     assert.equal(other.headers.get('access-control-allow-origin'), null)
 
-    const inbox = (await (await fetch(`${base}/api/inbox`)).json()) as { shopConnected: boolean; cards: Array<{ id: number }> }
+    const inbox = (await (await fetch(`${base}/api/inbox`)).json()) as { shopConnected: boolean; cards: Array<{ id: number; draft: string }> }
     assert.equal(inbox.shopConnected, true)
     assert.equal(inbox.cards.length, 2)
-    const act = await fetch(`${base}/api/cards/${inbox.cards[0].id}/action`, {
+    const top = inbox.cards[0]
+    const act = await fetch(`${base}/api/cards/${top.id}/action`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'send', clientActionId: 'http-1' }),
+      body: JSON.stringify({ action: 'send', clientActionId: 'http-1', shown: top.draft }),
     })
-    assert.equal(((await act.json()) as { ok: boolean }).ok, true)
+    const accepted = (await act.json()) as { ok: boolean; card: { status: string } }
+    assert.deepEqual([accepted.ok, accepted.card.status], [true, 'scheduled'], 'Send waits in the cancel window')
+    assert.equal(bot.sent.length, 0)
+    await new Promise((r) => setTimeout(r, 120))
+    const after = (await (await fetch(`${base}/api/cards/${top.id}`)).json()) as { status: string; result: string }
+    assert.equal(after.status, 'done')
+    assert.match(after.result, /^Sent to Anna/)
     assert.equal(bot.sent.length, 1)
     const junk = await fetch(`${base}/api/cards/1/action`, { method: 'POST', body: '{"action":"delete_all"}' })
     assert.equal(junk.status, 400)

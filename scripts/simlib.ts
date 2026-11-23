@@ -302,3 +302,26 @@ export async function speak(base: string, wavPath: string): Promise<{ releasedAt
   await waitLog('mic off', 3000, m)
   return { releasedAt, seconds: pcm.length / 32000 }
 }
+
+/**
+ * Taps on the current screen until `until` shows up in the app log: through the pages of a long
+ * card (tap = next page) and the "Send to Anna?" question a first-row tap gets. Returns the taps used.
+ */
+export async function tapThrough(until: RegExp, maxTaps = 6, onTap?: () => void): Promise<number> {
+  const start = lastId()
+  for (let i = 1; i <= maxTaps; i++) {
+    const m = lastId()
+    onTap?.()
+    await input('click')
+    const end = Date.now() + 1500
+    while (Date.now() < end) {
+      await pollConsole()
+      if (consoleSeen.some((e) => e.id > start && until.test(e.message))) return i
+      if (consoleSeen.some((e) => e.id > m && /\[tta\] screen=/.test(e.message))) break
+      await sleep(100)
+    }
+    await sleep(400)
+    if (consoleSeen.some((e) => e.id > start && until.test(e.message))) return i
+  }
+  throw new Error(`no ${String(until)} after ${maxTaps} taps`)
+}

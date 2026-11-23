@@ -112,7 +112,7 @@ function ingestBusinessMessage(db: Db, m: TgMessage, opts: IngestOptions): Inges
   if (fromOwner) {
     db.prepare(`UPDATE chats SET last_out_at = ? WHERE chat_id = ?`).run(m.date, chatId)
     db.prepare(
-      `UPDATE cards SET status = 'done', updated_at = ? WHERE chat_id = ? AND (kind IN ${QUESTION_KINDS} OR kind = 'remind') AND status IN ('pending','later','failed')`,
+      `UPDATE cards SET status = 'done', updated_at = ? WHERE chat_id = ? AND (kind IN ${QUESTION_KINDS} OR kind = 'remind') AND status IN ('pending','later','failed','scheduled','unknown')`,
     ).run(now, chatId)
     return { kind: 'outgoing' }
   }

@@ -22,9 +22,10 @@ try {
   await L.waitLog('screen=card', 5000, m)
   await L.sleep(700)
   L.savePng(await L.screenshot(), 'docs/probes/day2-02-add-order-card.png')
+  // Long confirmation: tap through its pages, answer "Add the order and tell Anna?", then the 5 s window.
   m = L.lastId()
-  await L.input('click')
-  await L.waitLog('action add_order', 8000, m)
+  await L.tapThrough(/action add_order card=\d+ ok=true status=scheduled/)
+  await L.waitLog(/card \d+ done result=/, 9000, m)
   await L.sleep(700)
   L.savePng(await L.screenshot(), 'docs/probes/day2-03-order-added.png')
   const sent = be.bot.sent
