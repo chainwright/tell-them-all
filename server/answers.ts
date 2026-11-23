@@ -5,8 +5,8 @@
 // no date, price or stock count that is not in her own list.
 import { readFileSync } from 'node:fs'
 import type { Db } from './db.ts'
-import { normalize, type CatalogueItem } from './orders.ts'
-import { langOf, type Lang } from './lang.ts'
+import { localName, normalize, type CatalogueItem } from './orders.ts'
+import { daysIn, greet, langFor, type Lang } from './lang.ts'
 import { messageFor } from './fanout.ts'
 import type { Fact } from './facts.ts'
 import type { CardKind, FactKind, Topic } from '../shared/types.ts'
@@ -18,6 +18,9 @@ export interface ShippingRegion {
   /** As the seller wrote it ("12 EUR"). */
   price?: string
   days?: string
+  /** The time in Ukrainian / Russian when it is not a plain "3-5 days" (that one is translated). */
+  daysUk?: string
+  daysRu?: string
   /** Form used after "в" in Ukrainian / Russian ("Німеччину", "Германию"). */
   uk?: string
   ru?: string
@@ -159,11 +162,6 @@ function regionName(r: ShippingRegion, lang: Lang): string {
   return (lang === 'uk' ? r.uk : lang === 'ru' ? r.ru : undefined) ?? r.name
 }
 
-const HI: Record<Lang, (n: string) => string> = {
-  en: (n) => `Hi ${n},`,
-  uk: (n) => `Привіт, ${n}!`,
-  ru: (n) => `Здравствуйте, ${n}!`,
-}
 
 interface StockRow {
   available: number
@@ -214,8 +212,8 @@ function list(items: string[]): string {
 export function makeAnswerer(shop: ShopFacts): Answerer {
   return (db, chatId, name, text, recent, nowS) => {
     const t = normalize(text)
-    const lang = langOf([text, ...recent].join(' '))
-    const hi = HI[lang](name)
+    const lang = langFor(db, chatId, [text, ...recent].join(' '))
+    const hi = greet(lang, name)
     const exception = (topic: Topic, missing: string): Triage => ({ kind: 'exception', topic, draft: '', missing })
 
     if (isAck(t)) return { kind: 'ack', topic: 'other', draft: '' }
@@ -264,7 +262,7 @@ export function makeAnswerer(shop: ShopFacts): Answerer {
         return {
           kind: 'answer',
           topic: 'status',
-          draft: messageFor(delay, name, lang, items, []),
+          draft: messageFor(delay, name, lang, items, [], (x) => localName(shop.catalogue, x, lang)),
           factLine: `Your update: "${delay.heard}"`,
         }
       }
@@ -288,12 +286,16 @@ export function makeAnswerer(shop: ShopFacts): Answerer {
         return exception('shipping', place ? `${place} is not in your shipping list` : 'Where to? No place named')
       }
       const r = regionName(reg, lang)
-      const extra = [reg.price, reg.days].filter(Boolean).join(', ')
+      const days = reg.days ? daysIn(reg.days, lang, { uk: reg.daysUk, ru: reg.daysRu }) : undefined
+      // A time she wrote only in English is not put into a Ukrainian / Russian reply: she answers.
+      if (reg.days && !days) return exception('shipping', `${reg.name}: the time is only in English in your list ("${reg.days}")`)
+      const extra = [reg.price, days].filter(Boolean).join(', ')
       const draft =
         lang === 'uk' ? `${hi} Так, відправляємо в ${r}${extra ? `: ${extra}` : ''}.`
         : lang === 'ru' ? `${hi} Да, отправляем в ${r}${extra ? `: ${extra}` : ''}.`
         : `${hi} yes, we ship to ${r}${extra ? `: ${extra}` : ''}.`
-      return { kind: 'answer', topic: 'shipping', draft, factLine: `Your rates: ${reg.name}${extra ? ` - ${extra}` : ''}` }
+      const listed = [reg.price, reg.days].filter(Boolean).join(', ')
+      return { kind: 'answer', topic: 'shipping', draft, factLine: `Your rates: ${reg.name}${listed ? ` - ${listed}` : ''}` }
     }
 
     // ---- "is the blue mug available?" / "how much is it?" ----

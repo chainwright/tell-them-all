@@ -125,6 +125,16 @@ CREATE TABLE IF NOT EXISTS sends (
   tg_message_id INTEGER,
   at INTEGER NOT NULL
 );
+-- The seller's choice of language for one customer (otherwise taken from their messages).
+CREATE TABLE IF NOT EXISTS customer_lang (
+  chat_id INTEGER PRIMARY KEY,
+  lang TEXT NOT NULL CHECK (lang IN ('en', 'uk', 'ru'))
+);
+-- Shop settings the seller changes from the phone page (speech-to-text language).
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
 -- Customers who replied STOP: no automated updates, on any channel.
 CREATE TABLE IF NOT EXISTS optouts (
   chat_id INTEGER PRIMARY KEY,

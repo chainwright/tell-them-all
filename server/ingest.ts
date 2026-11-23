@@ -2,6 +2,8 @@ import type { Db } from './db.ts'
 import type { TgMessage, TgUpdate } from './telegram/types.ts'
 import type { Answerer, Triage } from './answers.ts'
 import { attachTracking } from './tracking.ts'
+import { greet, langFor, langOf, vocativeUk, type Lang } from './lang.ts'
+import { localName, type CatalogueItem } from './orders.ts'
 
 export interface OrderSignal {
   item: string
@@ -19,6 +21,8 @@ export interface IngestOptions {
   answer?: Answerer
   /** Open drafts to write again when tracking numbers come in. */
   fanouts?: { rebuildDrafts(): void }
+  /** The seller's items, for their Ukrainian / Russian names in the order confirmation. */
+  catalogue?: CatalogueItem[]
 }
 
 export interface IngestResult {
@@ -43,16 +47,33 @@ export function messageText(m: TgMessage): string {
   return (m.text ?? m.caption ?? '').trim()
 }
 
-/** Plain, short default reply. It is a draft: nothing goes out without a tap. */
-export function defaultDraft(firstName: string, text: string): string {
-  if (/[іїєґІЇЄҐ]/.test(text)) return `Привіт, ${firstName}! Дякую, відповім за хвилину.`
-  if (/[а-яё]/i.test(text)) return `Здравствуйте, ${firstName}! Спасибо, отвечу через минуту.`
-  return `Hi ${firstName}, thanks! I'll get back to you in a minute.`
+/** Plain, short default reply (no promise of a time). It is a draft: nothing goes out without a tap. */
+export function defaultDraft(firstName: string, text: string, lang: Lang = langOf(text)): string {
+  if (lang === 'uk') return `${greet('uk', firstName)} Дякую, скоро відповім.`
+  if (lang === 'ru') return `${greet('ru', firstName)} Спасибо, скоро отвечу.`
+  return `${greet('en', firstName)} thanks! I'll answer soon.`
 }
 
-export function orderDraft(firstName: string, item: string, paid: boolean, orderLink: string): string {
-  const what = paid ? `paid, ${item}` : item
-  return `Thanks ${firstName}! Order noted: ${what}. Updates: ${orderLink} · We keep your messages only to track orders; reply STOP to stop updates.`
+/**
+ * The order confirmation, in the customer's language. It says what was noted (not "paid": that
+ * is the seller's to check), where updates come, why the shop keeps the messages, and STOP.
+ */
+export function orderDraft(firstName: string, item: string, orderLink: string, lang: Lang = 'en'): string {
+  if (lang === 'uk') {
+    const v = vocativeUk(firstName)
+    return `Дякую${v ? `, ${v}` : ''}! Ваше замовлення записано: ${item}. Новини про нього: ${orderLink} Листування зберігаю лише для замовлення; напишіть STOP, щоб не отримувати новин.`
+  }
+  if (lang === 'ru') {
+    return `Спасибо, ${firstName}! Ваш заказ записан: ${item}. Новости о нём: ${orderLink} Переписку храню только для заказа; напишите STOP, чтобы не получать новостей.`
+  }
+  return `Thanks, ${firstName}! Your order is noted: ${item}. Updates on it: ${orderLink} I keep our messages only for your order; reply STOP to get no updates.`
+}
+
+/** The shop bot's answer to /start, in the customer's language. */
+export function welcomeText(lang: Lang): string {
+  if (lang === 'uk') return 'Тут будуть новини про ваше замовлення. Напишіть STOP, щоб їх не отримувати.'
+  if (lang === 'ru') return 'Здесь будут новости о вашем заказе. Напишите STOP, чтобы их не получать.'
+  return "You'll get news about your order here. Reply STOP to get none."
 }
 
 export function handleUpdate(db: Db, update: TgUpdate, opts: IngestOptions = {}): IngestResult {
@@ -140,7 +161,9 @@ function ingestBusinessMessage(db: Db, m: TgMessage, opts: IngestOptions): Inges
 
   const signal = opts.detectOrder?.(text, recent) ?? null
   if (signal) {
-    const cardId = upsertOrderCard(db, chatId, messageRowId, firstName, text, signal, opts.botUsername ?? 'your_shop_bot', now)
+    const lang = langFor(db, chatId, [text, ...recent].join(' '))
+    const item = localName(opts.catalogue ?? [], signal.item, lang)
+    const cardId = upsertOrderCard(db, chatId, messageRowId, firstName, text, signal, opts.botUsername ?? 'your_shop_bot', now, lang, item)
     return { kind: 'incoming', cardId: cardId || undefined, intent: 'order' }
   }
 
@@ -155,7 +178,7 @@ function ingestBusinessMessage(db: Db, m: TgMessage, opts: IngestOptions): Inges
   const open = db
     .prepare(`SELECT id FROM cards WHERE chat_id = ? AND kind = 'reply' AND status IN ('pending','later') ORDER BY id DESC LIMIT 1`)
     .get(chatId) as { id: number } | undefined
-  const draft = defaultDraft(firstName, text)
+  const draft = defaultDraft(firstName, text, langFor(db, chatId, [text, ...recent].join(' ')))
   if (open) {
     db.prepare(`UPDATE cards SET quote = ?, message_id = ?, draft = ?, status = 'pending', updated_at = ? WHERE id = ?`).run(
       text,
@@ -242,9 +265,11 @@ function upsertOrderCard(
   signal: OrderSignal,
   botUsername: string,
   now: number,
+  lang: Lang = 'en',
+  itemLocal = signal.item,
 ): number {
   const link = `t.me/${botUsername}?start=c${chatId}`
-  const draft = orderDraft(firstName, signal.item, signal.paid, link)
+  const draft = orderDraft(firstName, itemLocal, link, lang)
   // Same item again in this chat (e.g. "I'll take the blue one" then "paid"): update, don't duplicate.
   const open = db
     .prepare(`SELECT id FROM cards WHERE chat_id = ? AND kind = 'add_order' AND item = ? AND status IN ('pending','later')`)
@@ -306,7 +331,8 @@ function ingestBotMessage(db: Db, m: TgMessage, opts: IngestOptions = {}): Inges
        ON CONFLICT(chat_id) DO UPDATE SET start_payload = excluded.start_payload`,
     ).run(chatId, now, start[1] ?? null)
     db.prepare(`DELETE FROM optouts WHERE chat_id = ?`).run(chatId)
-    return { kind: 'bot_start' }
+    const theirs = (db.prepare(`SELECT text FROM messages WHERE chat_id = ? AND direction = 'in' ORDER BY id DESC LIMIT 5`).all(chatId) as Array<{ text: string }>).map((r) => r.text).join(' ')
+    return { kind: 'bot_start', reply: { chatId, text: welcomeText(langFor(db, chatId, theirs)) } }
   }
   if (isStop(text)) {
     db.prepare(`INSERT OR IGNORE INTO optouts (chat_id, at) VALUES (?, ?)`).run(chatId, now)

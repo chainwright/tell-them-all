@@ -52,7 +52,7 @@ test('"batch shipped": nine paid orders, split 6 bot · 2 chat · 1 phone, nobod
   const by = Object.fromEntries(out.recipients.map((r) => [r.name, r.text]))
   assert.equal(by.Anna, 'Hi Anna, your blue mug shipped today!')
   assert.equal(by.Priya, 'Hi Priya, your speckled bowl shipped today! Tracking: RR123456785UA.')
-  assert.equal(by['Олег'], 'Привіт, Олег! Ваше замовлення сьогодні відправлено.')
+  assert.equal(by['Олег'], 'Добрий день! Ваше замовлення (зелена ваза) сьогодні відправлено.')
   assert.deepEqual(out.recipients.slice(0, 2).map((r) => r.channel), ['chat', 'chat'], 'reachable first')
 })
 
@@ -173,7 +173,7 @@ test('delay: buyers plus people who asked, with the arithmetic', () => {
   const by = Object.fromEntries(out.recipients.map((r) => [r.name, r.text]))
   assert.equal(by.Anna, 'Hi Anna, sorry - the kiln broke, so your blue mug ships on Monday.')
   assert.equal(by.Kai, 'Hi Kai, sorry - the kiln broke, so orders ship on Monday.')
-  assert.equal(by['Марія'], 'Привіт, Марія! Вибачте, замовлення відправлю в понеділок.')
+  assert.equal(by['Марія'], 'Добрий день, Маріє! Вибачте, замовлення відправлю в понеділок.')
 })
 
 test('sold out goes to the people who asked about the item and have no order for it', () => {

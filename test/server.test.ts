@@ -40,7 +40,7 @@ test('business messages become cards, oldest first, with a draft in the customer
   assert.equal(cards[0].channel, 'chat')
   assert.match(cards[0].draft, /^Hi Anna/)
   assert.equal(cards[1].customer, 'Олена')
-  assert.match(cards[1].draft, /^Привіт, Олена/)
+  assert.match(cards[1].draft, /^Добрий день, Олено/)
 })
 
 test('duplicate delivery of the same update makes no second card', () => {

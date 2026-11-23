@@ -9,6 +9,7 @@ import { seedStock } from './answers.ts'
 import { CardService, listInbox, shopConnected } from './cards.ts'
 import { listOrders, type CatalogueItem } from './orders.ts'
 import { attachTracking } from './tracking.ts'
+import { LANGS, setCustomerLang, type Lang } from './lang.ts'
 import { FanoutService } from './fanout.ts'
 import { parseFact, sttPrompt } from './facts.ts'
 import { VoiceSessions, MAX_CHUNK_BYTES } from './voice/sessions.ts'
@@ -108,7 +109,7 @@ export function createAppServer(opts: ServerOptions): AppServer {
       if (!opts.transcriber) return { ok: false, transcript: '', message: 'Speech-to-text is not set up on the server.', seconds, sttMs }
       if (seconds < 0.3) return { ok: false, transcript: '', message: "Didn't catch that. Hold and speak.", seconds, sttMs }
       const t0 = performance.now()
-      transcript = await opts.transcriber.transcribe(pcm, { language: opts.sttLanguage ?? 'en', prompt: sttPrompt(catalogue, fanouts.customers()) })
+      transcript = await opts.transcriber.transcribe(pcm, { language: sttLanguage(), prompt: sttPrompt(catalogue, fanouts.customers()) })
       sttMs = Math.round(performance.now() - t0)
     }
     log(`voice ${purpose}: ${seconds.toFixed(1)} s audio, stt ${sttMs} ms, heard ${transcript.length} chars`)
@@ -130,6 +131,12 @@ export function createAppServer(opts: ServerOptions): AppServer {
     } catch (err) {
       log(`bot reply failed: ${err instanceof Error ? err.message.slice(0, 80) : 'error'}`)
     }
+  }
+
+  /** The seller's setting from the phone page, else the server's, else auto-detect. */
+  function sttLanguage(): string {
+    const row = opts.db.prepare(`SELECT value FROM settings WHERE key = 'stt_language'`).get() as { value: string } | undefined
+    return row?.value ?? opts.sttLanguage ?? 'auto'
   }
 
   function cors(req: IncomingMessage, res: ServerResponse): void {
@@ -240,6 +247,21 @@ export function createAppServer(opts: ServerOptions): AppServer {
         return send(res, 200, r)
       }
       if (path === '/api/orders' && req.method === 'GET') return send(res, 200, listOrders(opts.db))
+      if (path === '/api/settings' && req.method === 'GET') return send(res, 200, { sttLanguage: sttLanguage() })
+      if (path === '/api/settings' && req.method === 'POST') {
+        const body = (await readJson(req)) as { sttLanguage?: unknown }
+        if (typeof body.sttLanguage !== 'string' || !['auto', ...LANGS].includes(body.sttLanguage)) return send(res, 400, { ok: false, message: 'sttLanguage: auto, en, uk or ru' })
+        opts.db.prepare(`INSERT INTO settings (key, value) VALUES ('stt_language', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(body.sttLanguage)
+        return send(res, 200, { ok: true, sttLanguage: body.sttLanguage })
+      }
+      // The customer's language set by hand (null = from their messages again).
+      const lm = /^\/api\/customers\/(-?\d+)\/lang$/.exec(path)
+      if (lm && req.method === 'POST') {
+        const body = (await readJson(req)) as { lang?: unknown }
+        if (body.lang !== null && !LANGS.includes(body.lang as Lang)) return send(res, 400, { ok: false, message: 'lang: en, uk, ru or null' })
+        setCustomerLang(opts.db, Number(lm[1]), (body.lang as Lang | null) ?? null)
+        return send(res, 200, { ok: true })
+      }
       // The phone page: paste the courier's list of tracking numbers, one "name number" per line.
       if (path === '/api/tracking' && req.method === 'POST') {
         const body = (await readJson(req)) as { text?: unknown }

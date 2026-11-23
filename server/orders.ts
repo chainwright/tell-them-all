@@ -18,6 +18,12 @@ export interface CatalogueItem {
   ru?: string
 }
 
+/** The item's name in the customer's language (the seller's own words; English if she gave none). */
+export function localName(catalogue: CatalogueItem[], item: string, lang: 'en' | 'uk' | 'ru'): string {
+  const c = catalogue.find((x) => x.name === item)
+  return (lang === 'uk' ? c?.uk : lang === 'ru' ? c?.ru : undefined) ?? item
+}
+
 export function loadCatalogue(path: string): CatalogueItem[] {
   return JSON.parse(readFileSync(path, 'utf8')) as CatalogueItem[]
 }

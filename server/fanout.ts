@@ -5,9 +5,9 @@ import type { Db } from './db.ts'
 import type { BotApi } from './telegram/botApi.ts'
 import { TelegramApiError } from './telegram/botApi.ts'
 import { reachFor, splitLine } from './reach.ts'
-import { normalize, type CatalogueItem } from './orders.ts'
+import { localName, normalize, type CatalogueItem } from './orders.ts'
 import type { Customer, Fact } from './facts.ts'
-import { langOf, type Lang } from './lang.ts'
+import { greet, langFor, soldOutWord, type Lang } from './lang.ts'
 import { applyStockFact } from './answers.ts'
 import type {
   Channel,
@@ -45,41 +45,51 @@ function list(items: string[]): string {
   return u.length <= 1 ? (u[0] ?? 'order') : `${u.slice(0, -1).join(', ')} and ${u[u.length - 1]}`
 }
 
-/** The exact message one person gets. Deterministic: same fact, same words. */
-export function messageFor(fact: Fact, name: string, lang: Lang, items: string[], tracking: string[]): string {
-  const what = items.length ? `your ${list(items)}` : 'your order'
-  const track = tracking.length ? ` Tracking: ${tracking.join(', ')}.` : ''
+const cap = (x: string) => (x ? x[0].toUpperCase() + x.slice(1) : x)
+
+/**
+ * The exact message one person gets. Deterministic: same fact, same words. Every word is in the
+ * customer's language: items by the seller's own Ukrainian / Russian names (`names`), the
+ * tracking label too. The reason ("the kiln broke") is said only in English, where she said it.
+ */
+export function messageFor(fact: Fact, name: string, lang: Lang, items: string[], tracking: string[], names: (item: string) => string = (x) => x): string {
+  const hi = greet(lang, name)
+  const local = items.map(names)
+  const what = items.length ? `your ${list(local)}` : 'your order'
+  const trackLabel = lang === 'en' ? 'Tracking' : 'Трек-номер'
+  const track = tracking.length ? ` ${trackLabel}: ${[...new Set(tracking)].join(', ')}.` : ''
   const whenEn = fact.when ? (/^[A-Z]/.test(fact.when) ? `on ${fact.when}` : fact.when) : ''
   const whenL = fact.when ? (WHEN[lang][fact.when] ?? fact.when) : ''
+  const thing = fact.item ? names(fact.item) : ''
+  const these = local.length ? ` (${list(local).replace(' and ', lang === 'uk' ? ' і ' : ' и ')})` : ''
   switch (fact.kind) {
     case 'shipped':
-      if (lang === 'uk') return `Привіт, ${name}! Ваше замовлення сьогодні відправлено.${track}`
-      if (lang === 'ru') return `Здравствуйте, ${name}! Ваш заказ сегодня отправлен.${track}`
-      return `Hi ${name}, ${what} shipped today!${track}`
+      if (lang === 'uk') return `${hi} Ваше замовлення${these} сьогодні відправлено.${track}`
+      if (lang === 'ru') return `${hi} Ваш заказ${these} сегодня отправлен.${track}`
+      return `${hi} ${what} shipped today!${track}`
     case 'delay': {
-      if (lang === 'uk') return whenL ? `Привіт, ${name}! Вибачте, замовлення відправлю ${whenL}.` : `Привіт, ${name}! Вибачте, відправка трохи затримується. Напишу, щойно відправлю.`
-      if (lang === 'ru') return whenL ? `Здравствуйте, ${name}! Извините, заказ отправлю ${whenL}.` : `Здравствуйте, ${name}! Извините, отправка немного задерживается. Напишу, как только отправлю.`
+      if (lang === 'uk') return whenL ? `${hi} Вибачте, замовлення відправлю ${whenL}.` : `${hi} Вибачте, відправка трохи затримується. Напишу, щойно відправлю.`
+      if (lang === 'ru') return whenL ? `${hi} Извините, заказ отправлю ${whenL}.` : `${hi} Извините, отправка немного задерживается. Напишу, как только отправлю.`
       const why = fact.reason ? `${fact.reason}, so ` : ''
       const subject = items.length ? what : 'orders'
       const verb = items.length ? 'ships' : 'ship'
       return whenEn
-        ? `Hi ${name}, sorry - ${why}${subject} ${verb} ${whenEn}.`
-        : `Hi ${name}, sorry - ${why}${subject} ${items.length ? 'is' : 'are'} a little delayed. I'll write as soon as it ships.`
+        ? `${hi} sorry - ${why}${subject} ${verb} ${whenEn}.`
+        : `${hi} sorry - ${why}${subject} ${items.length ? 'is' : 'are'} a little delayed. I'll write as soon as it ships.`
     }
     case 'sold_out':
-      if (lang === 'uk') return `Привіт, ${name}! На жаль, ${fact.item} вже розпродано. Написати, коли знову буде?`
-      if (lang === 'ru') return `Здравствуйте, ${name}! К сожалению, ${fact.item} уже распродано. Написать, когда снова будет?`
-      return `Hi ${name}, sorry - the ${fact.item} is sold out. Shall I tell you when it's back?`
+      if (lang === 'uk') return `${hi} На жаль, ${thing} вже ${soldOutWord(thing, 'uk')}. Написати, коли знову буде?`
+      if (lang === 'ru') return `${hi} К сожалению, ${thing} уже ${soldOutWord(thing, 'ru')}. Написать, когда снова будет?`
+      return `${hi} sorry - the ${thing} is sold out. Shall I tell you when it's back?`
     case 'back': {
-      const left = fact.count ? ` (${fact.count} left)` : ''
-      if (lang === 'uk') return `Привіт, ${name}! ${fact.item} знову в наявності${left}. Відкласти для вас?`
-      if (lang === 'ru') return `Здравствуйте, ${name}! ${fact.item} снова в наличии${left}. Отложить для вас?`
-      return `Hi ${name}, the ${fact.item} is back in stock${left}. Shall I keep one for you?`
+      if (lang === 'uk') return `${hi} ${cap(thing)} знову в наявності${fact.count ? ` (залишилось ${fact.count})` : ''}. Відкласти для вас?`
+      if (lang === 'ru') return `${hi} ${cap(thing)} снова в наличии${fact.count ? ` (осталось ${fact.count})` : ''}. Отложить для вас?`
+      return `${hi} the ${thing} is back in stock${fact.count ? ` (${fact.count} left)` : ''}. Shall I keep one for you?`
     }
     case 'pickup_closed':
-      if (lang === 'uk') return `Привіт, ${name}! Вибачте, сьогодні самовивозу не буде. Ваше замовлення чекає на вас.`
-      if (lang === 'ru') return `Здравствуйте, ${name}! Извините, сегодня самовывоза не будет. Ваш заказ вас ждёт.`
-      return `Hi ${name}, sorry - pickup is closed today. ${items.length ? `Your ${list(items)} will wait for you.` : 'Your order will wait for you.'}`
+      if (lang === 'uk') return `${hi} Вибачте, сьогодні самовивозу не буде. Ваше замовлення чекає на вас.`
+      if (lang === 'ru') return `${hi} Извините, сегодня самовывоза не будет. Ваш заказ вас ждёт.`
+      return `${hi} sorry - pickup is closed today. ${items.length ? `Your ${list(local)} will wait for you.` : 'Your order will wait for you.'}`
   }
 }
 
@@ -285,7 +295,8 @@ export class FanoutService {
     const sameName = (name: string) => picks.filter((x) => x.name.toLowerCase() === name.toLowerCase()).length
     const skipIns = this.db.prepare(`UPDATE fanout_recipients SET skip = 1 WHERE fanout_id = ? AND chat_id = ?`)
     reach.forEach(({ p, r: rr }, i) => {
-      const text = messageFor(fact, p.name, langOf(this.recentIncoming(p.chatId)), p.items, p.tracking)
+      const lang = langFor(this.db, p.chatId, this.recentIncoming(p.chatId))
+      const text = messageFor(fact, p.name, lang, p.items, p.tracking, (x) => localName(this.catalogue, x, lang))
       const n = sameName(p.name)
       const note = unsure.has(p.chatId) ? `${n > 1 ? `${n} customers called ${p.name}` : `more than one ${p.name}`} - tap if this one` : rr.note
       ins.run(id, i, p.chatId, p.name, rr.channel, note, text, p.why, rr.channel === 'phone' ? 'not_sent' : 'pending')
@@ -302,7 +313,10 @@ export class FanoutService {
     for (const r of rows) {
       const fact = JSON.parse(r.fact) as Fact
       const { picks } = this.pick(fact)
-      for (const p of picks) upd.run(messageFor(fact, p.name, langOf(this.recentIncoming(p.chatId)), p.items, p.tracking), r.id, p.chatId)
+      for (const p of picks) {
+        const lang = langFor(this.db, p.chatId, this.recentIncoming(p.chatId))
+        upd.run(messageFor(fact, p.name, lang, p.items, p.tracking, (x) => localName(this.catalogue, x, lang)), r.id, p.chatId)
+      }
     }
   }
 

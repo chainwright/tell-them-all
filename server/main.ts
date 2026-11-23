@@ -45,11 +45,12 @@ const server = createAppServer({
   webhookSecret: env.WEBHOOK_SECRET,
   appKey: env.APP_KEY,
   allowedOrigins: (env.ALLOWED_ORIGINS ?? 'http://127.0.0.1:5173,http://localhost:5173').split(',').map((s) => s.trim()),
-  ingest: { detectOrder: makeOrderDetector(catalogue), botUsername: env.BOT_USERNAME ?? 'your_shop_bot', answer: makeAnswerer(shop) },
+  ingest: { detectOrder: makeOrderDetector(catalogue), botUsername: env.BOT_USERNAME ?? 'your_shop_bot', answer: makeAnswerer(shop), catalogue },
   devRoutes: fake,
   catalogue,
   transcriber,
-  sttLanguage: env.STT_LANGUAGE ?? 'en',
+  // auto = whisper detects the language of each phrase; the seller can fix it on the phone page.
+  sttLanguage: env.STT_LANGUAGE ?? 'auto',
   log: (line) => console.log(`[server] ${line}`),
 })
 

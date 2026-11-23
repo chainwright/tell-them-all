@@ -116,7 +116,7 @@ export async function buildShop(fx: DayFixture, facts: ShopFacts, opts: { db?: D
   const catalogue: CatalogueItem[] = facts.catalogue
   seedStock(db, catalogue, nowS)
   const answer = makeAnswerer(facts)
-  const ingest: IngestOptions = { detectOrder: makeOrderDetector(catalogue), botUsername: 'demo_shop_bot', answer }
+  const ingest: IngestOptions = { detectOrder: makeOrderDetector(catalogue), botUsername: 'demo_shop_bot', answer, catalogue }
   handleUpdate(db, connectionUpdate(nowS), ingest)
   const names = new Map<number, string>()
   for (const c of fx.customers) {
