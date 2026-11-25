@@ -260,3 +260,13 @@ test('HTTP: a phrase that is not a fact makes no update', async () => {
     server.close()
   }
 })
+
+// 25 Nov 2026 (live server): "batch shipped" said three times left three identical drafts as three rows on the list.
+test('saying the same update again replaces the unsent draft instead of adding a second row', () => {
+  const { db, f } = service()
+  const a = fact(f, 'batch shipped')
+  const b = fact(f, 'batch shipped')
+  const drafts = db.prepare(`SELECT id FROM fanouts WHERE status = 'draft'`).all() as Array<{ id: number }>
+  assert.deepEqual(drafts.map((r) => r.id), [b.id])
+  assert.equal((db.prepare(`SELECT status FROM fanouts WHERE id = ?`).get(a.id) as { status: string }).status, 'cancelled')
+})

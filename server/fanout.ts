@@ -271,6 +271,11 @@ export class FanoutService {
     const nowMs = this.now()
     const nowS = Math.floor(nowMs / 1000)
     const { picks, headline, arithmetic } = this.pick(fact)
+    // The same update said again replaces its unsent draft: one row on the list, not one per try.
+    for (const d of this.db.prepare(`SELECT id FROM fanouts WHERE status = 'draft' AND kind = ? AND fact = ?`).all(fact.kind, JSON.stringify(fact)) as Array<{ id: number }>) {
+      this.db.prepare(`UPDATE fanouts SET status = 'cancelled', updated_at = ? WHERE id = ?`).run(nowMs, d.id)
+      this.db.prepare(`UPDATE fanout_recipients SET status = 'cancelled' WHERE fanout_id = ? AND status = 'pending'`).run(d.id)
+    }
     const r = this.db
       .prepare(
         `INSERT INTO fanouts (kind, heard, fact, headline, arithmetic, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'draft', ?, ?)`,
