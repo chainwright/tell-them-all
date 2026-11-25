@@ -11,7 +11,7 @@ import { FanoutService, resultLine, shownOf } from '../server/fanout.ts'
 import { parseFact } from '../server/facts.ts'
 import { createAppServer } from '../server/http.ts'
 import { FakeTranscriber, chunkPcm, wavToPcm } from '../server/voice/transcriber.ts'
-import { listInbox } from '../server/cards.ts'
+import { listInbox, CardService } from '../server/cards.ts'
 import type { Fanout, FanoutActionResponse, VoiceEndResponse } from '../shared/types.ts'
 
 const fx = (p: string) => new URL(`../fixtures/${p}`, import.meta.url).pathname
@@ -269,4 +269,24 @@ test('saying the same update again replaces the unsent draft instead of adding a
   const drafts = db.prepare(`SELECT id FROM fanouts WHERE status = 'draft'`).all() as Array<{ id: number }>
   assert.deepEqual(drafts.map((r) => r.id), [b.id])
   assert.equal((db.prepare(`SELECT status FROM fanouts WHERE id = ?`).get(a.id) as { status: string }).status, 'cancelled')
+})
+
+// 25 Nov 2026 (live run): customer B said STOP; the "remind me" card for B still offered "Send to customer B"
+// and one tap sent the shipped note from the seller's Telegram. STOP means nothing goes out from here.
+test('after STOP the reminder card only says "tell from your phone": no Send, and a send is refused', async () => {
+  const { db, bot, f } = service()
+  const first = fact(f, 'batch shipped')
+  const target = first.recipients.find((r) => r.channel === 'chat')!
+  assert.ok(target, 'a customer reachable in the chat')
+  db.prepare(`INSERT INTO optouts (chat_id, at) VALUES (?, ?)`).run(target.chatId, Math.floor(Date.now() / 1000))
+  const out = fact(f, 'batch shipped')
+  const r = await f.act(out.id, { action: 'remind', clientActionId: 'stop-r', chatId: target.chatId } as never)
+  assert.equal(r.ok, true, r.message)
+  const card = listInbox(db).find((c) => c.kind === 'remind' && c.chatId === target.chatId)!
+  assert.ok(card, 'reminder card exists')
+  assert.equal(card.channel, 'phone')
+  const cards = new CardService({ db, bot, windowMs: 0 })
+  const s = await cards.act(card.id, { action: 'send', clientActionId: 'stop-s', shown: card.draft })
+  assert.equal(s.ok, false)
+  assert.equal(bot.sent.filter((m) => m.chat_id === target.chatId).length, 0)
 })

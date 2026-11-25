@@ -27,7 +27,8 @@ interface CardRow {
 }
 
 function toCard(db: Db, row: CardRow, nowS: number, nowMs: number): Card {
-  const reach = reachFor(db, row.chat_id, nowS, 'reply')
+  // A reminder is told from the seller's phone, never sent from here (they said STOP, or can't be reached).
+  const reach = row.kind === 'remind' ? { channel: 'phone' as const, note: 'tell from your phone' } : reachFor(db, row.chat_id, nowS, 'reply')
   return {
     id: row.id,
     kind: row.kind,
@@ -191,7 +192,7 @@ export class CardService {
       return { ok: false, stale: true, message: `${who}'s reply changed - look again`, card }
     }
     const stopped = Boolean(this.db.prepare(`SELECT 1 FROM optouts WHERE chat_id = ?`).get(card.chatId))
-    const reach = reachFor(this.db, card.chatId, Math.floor(this.now() / 1000), 'reply')
+    const reach = card.kind === 'remind' ? { channel: 'phone' as const, note: 'tell from your phone' } : reachFor(this.db, card.chatId, Math.floor(this.now() / 1000), 'reply')
     const message = req.action === 'send' || (!stopped && reach.channel !== 'phone')
     if (req.action === 'send' && !text.trim()) return { ok: false, message: `Nothing to send yet: answer ${who} by voice`, card }
     if (req.action === 'send' && reach.channel === 'phone') {

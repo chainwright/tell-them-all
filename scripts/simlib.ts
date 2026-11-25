@@ -88,7 +88,19 @@ async function waitHttp(url: string, timeoutMs: number): Promise<void> {
   throw new Error(`timeout waiting for ${url}`)
 }
 
+/** 25 Nov 2026: a local sim run found a live sim-live already on these ports and its taps sent a real Telegram
+ *  message. A port in use is never "ours": refuse to start instead of driving whatever answers there. */
+export async function assertPortFree(port: number, what: string): Promise<void> {
+  const { createServer: probe } = await import('node:net')
+  await new Promise<void>((resolve, reject) => {
+    const srv = probe()
+    srv.once('error', () => reject(new Error(`port ${port} (${what}) is already in use: another simulator or sim-live is running. Stop it first; nothing was started.`)))
+    srv.listen(port, '127.0.0.1', () => srv.close(() => resolve()))
+  })
+}
+
 export async function startVite(): Promise<void> {
+  await assertPortFree(VITE_PORT, 'vite')
   const p = spawn(process.execPath, [join(ROOT, 'node_modules/vite/bin/vite.js'), '--config', join(ROOT, 'app/vite.config.ts')], {
     cwd: ROOT,
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -98,6 +110,7 @@ export async function startVite(): Promise<void> {
 }
 
 export async function startSimulator(path = '/'): Promise<void> {
+  await assertPortFree(SIM_PORT, 'simulator automation')
   // Run the platform binary directly (the npm wrapper would leave it orphaned on kill).
   const ext = process.platform === 'win32' ? '.exe' : ''
   const bin = join(ROOT, `node_modules/@evenrealities/sim-${process.platform}-${process.arch}/bin/evenhub-simulator${ext}`)
