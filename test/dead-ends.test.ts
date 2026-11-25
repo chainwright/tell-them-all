@@ -265,3 +265,46 @@ test('"з доставкою в Краків" is a shipping question for her, no
   ;({ c } = say(s, 1, 'А доставка в Нью-Йорк есть?'))
   assert.equal(c?.missing, 'Нью-Йорк is not in your shipping list')
 })
+
+// ---- P0-7e: a correction or a "not" is never turned into an update ----
+
+test('"Tuesday, not Monday" never drafts Monday: corrections and negations are refused, in words, for the seller', async () => {
+  const { db, f } = batchShop()
+  const ctx = { catalogue, customers: f.customers() }
+  for (const said of [
+    'Orders ship Tuesday, not Monday',
+    'Sorry, I said Monday, it is Tuesday',
+    'Orders ship Tuesday instead of Monday',
+    'Actually, orders ship Tuesday',
+    'The batch has not shipped',
+    "Batch didn't ship today",
+    'Замовлення відправлю у вівторок, а не в понеділок',
+    'Заказы не отправлены',
+  ]) {
+    assert.equal(parseFact(said, ctx), null, said)
+    const r = parseUpdate(said, ctx)
+    assert.ok(r && 'refuse' in r, said)
+    assert.match(r.refuse, /sounds like a correction or a "not"/, said)
+    assert.match(r.refuse, /Nothing was drafted/, said)
+  }
+  // The plain way still works, and an exclusion or a reason with "not" in it is not a correction.
+  assert.equal(parseFact('orders ship Tuesday', ctx)?.when, 'Tuesday')
+  assert.deepEqual(parseFact('everything shipped but not the speckled bowls', ctx)?.exceptItems, ['speckled bowl'])
+  const reason = parseFact('orders ship Monday because the courier did not come', ctx)
+  assert.deepEqual([reason?.kind, reason?.when, reason?.reason], ['delay', 'Monday', 'the courier did not come'])
+
+  const server = createAppServer({ db, bot: new FakeBotApi(), allowedOrigins: ['*'], catalogue, devRoutes: true })
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+  try {
+    const res = (await (
+      await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/dev/fact`, { method: 'POST', body: JSON.stringify({ text: 'Orders ship Tuesday, not Monday' }) })
+    ).json()) as VoiceEndResponse
+    assert.equal(res.ok, false)
+    assert.equal(res.fanout, undefined)
+    assert.match(res.message, /correction/)
+    assert.equal((db.prepare(`SELECT COUNT(*) AS n FROM fanouts`).get() as { n: number }).n, 0, 'no draft with Monday in it')
+  } finally {
+    server.close()
+    f.stop()
+  }
+})

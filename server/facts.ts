@@ -104,6 +104,21 @@ function findWhen(t: string): string | undefined {
   return undefined
 }
 
+/** Every day or time word said ("tuesday", "monday"): two different ones is a correction, not one fact. */
+function whens(t: string): string[] {
+  const found = new Set<string>()
+  for (const d of DAYS) if (t.includes(` ${d} `)) found.add(d)
+  for (const [w, en] of Object.entries(DAY_UK)) if (t.includes(` ${w} `)) found.add(en.toLowerCase())
+  if (/ next week /.test(t)) found.add('next week')
+  if (/ (on )?the weekend /.test(t)) found.add('weekend')
+  return [...found]
+}
+
+// "Tuesday, not Monday", "I said Monday", "actually…", "didn't ship": the rules can't tell which
+// half is the true one, so they don't pick. ("but not Lena" is an exclusion and is taken out first.)
+const CORRECTION = / (not|no|never|actually|instead|correction|rather|wrong|mistake|scratch that|i said|i meant|i mean|\p{L}+n't|dont|didnt|wont|isnt|hasnt|havent|wasnt|не|ні|нет|помилилась|помилився|ошиблась|ошибся|насправді|на самом деле) /u
+const ABOUT_SHIPPING = / (ship|ships|shipped|shipping|order|orders|batch|parcel|parcels|sent|відправ\p{L}*|отправ\p{L}*|замовлення|заказ\p{L}*) /u
+
 function findReason(t: string): string | undefined {
   const m = REASON.exec(t)
   const r = (m?.[2] ?? m?.[1])?.trim()
@@ -200,18 +215,26 @@ export function parseUpdate(heard: string, ctx: { catalogue: CatalogueItem[]; cu
     : / (delayed|late|затримка|задержка) /.test(t) ? 'delay'
     : SHIPPED.test(t) ? 'shipped'
     : undefined
-  if (!kind) return null
-
-  // Who: an item narrows the list like a name does ("the blue mugs shipped", "except the blue
-  // mug"). The reason ("because the glaze for the blue mugs ran out") says nothing about who.
   const noReason = (x: string) => {
     const m = REASON.exec(x)
     return m ? `${x.slice(0, m.index)} ${x.slice(m.index + m[0].length)} `.replace(/ +/g, ' ') : x
   }
+  const said = `Heard "${heard.trim()}".`
+  // A correction or a negation is never turned into an update: "Tuesday, not Monday" must not send Monday.
+  const plain = noReason(ex ? `${head}${tail}` : t)
+  const days = whens(plain)
+  if ((CORRECTION.test(plain) || days.length > 1) && (kind || days.length > 0 || ABOUT_SHIPPING.test(plain))) {
+    return {
+      refuse: `${said} That sounds like a correction or a "not", and I won't guess which part is true. Nothing was drafted. Say it the plain way, e.g. "orders ship Tuesday". To fix a message that already went out, write from your phone.`,
+    }
+  }
+  if (!kind) return null
+
+  // Who: an item narrows the list like a name does ("the blue mugs shipped", "except the blue
+  // mug"). The reason ("because the glaze for the blue mugs ran out") says nothing about who.
   const headItems = takeItems(ctx.catalogue, noReason(head))
   const tailItems = takeItems(ctx.catalogue, tail)
   const unknown = [...leftover(takeNames(ctx.customers, headItems.rest)), ...leftover(takeNames(ctx.customers, tailItems.rest))]
-  const said = `Heard "${heard.trim()}".`
   const how = `Say names or an item from your list, e.g. "blue mugs shipped"${kind === 'delay' ? '; a reason goes after "because"' : ''}.`
   if (unknown.length) {
     return { refuse: `${said} I can't tell who "${unknown.join(' ')}" means: not a customer or an item on your list. Nobody was picked. ${how}` }
