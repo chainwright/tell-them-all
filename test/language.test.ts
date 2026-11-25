@@ -4,6 +4,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { AddressInfo } from 'node:net'
 import { getCard } from '../server/cards.ts'
+import { langOf } from '../server/lang.ts'
 import { handleUpdate } from '../server/ingest.ts'
 import { loadCatalogue } from '../server/orders.ts'
 import { loadShop, makeAnswerer, type ShopFacts } from '../server/answers.ts'
@@ -155,4 +156,10 @@ test('the answerer reads the override too (no hidden English path)', async () =>
   setCustomerLang(db, 77, 'ru')
   const t = answer(db, 77, 'Jonas', 'how much is the blue mug?', [], Math.floor(Date.now() / 1000))
   assert.match(t.draft, /^Здравствуйте, Jonas! Синяя кружка стоит 28 EUR\./)
+})
+
+// 25 Nov 2026: a customer writing "Беру зелену вазу, оплатила" (feminine) got the Russian confirmation.
+test('Ukrainian feminine and plural payment words without Ukrainian letters count as Ukrainian', () => {
+  for (const t of ['Беру зелену вазу, оплатила', 'Беру вазу, сплатила', 'Беру дві вази, оплатили', 'Взяла вазу, переказали гроші'])
+    assert.equal(langOf(t), 'uk', t)
 })

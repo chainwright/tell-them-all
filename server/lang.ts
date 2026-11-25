@@ -7,7 +7,7 @@ export type Lang = 'en' | 'uk' | 'ru'
 export const LANGS: Lang[] = ['en', 'uk', 'ru']
 
 // Ukrainian letters, or common Ukrainian words written without them ("Беру зелену вазу, оплатив").
-const UK_WORDS = / (дякую|вже|будь ласка|привіт|добрий|оплатив|сплатив|переказав|переказала|замовлення|коли) /
+const UK_WORDS = / (дякую|вже|будь ласка|привіт|добрий|оплатив|оплатила|оплатили|сплатив|сплатила|сплатили|переказав|переказала|переказали|замовлення|коли) /
 
 export function langOf(text: string): Lang {
   if (/[іїєґІЇЄҐ]/.test(text) || UK_WORDS.test(normalize(text))) return 'uk'
