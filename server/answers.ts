@@ -102,7 +102,8 @@ const SHIPPING = [
   / (ship|deliver|send) (internationally|abroad|worldwide|overseas) /,
   / how much (is |for |does )?(it )?(the )?(shipping|delivery|postage)/,
   / how much to /,
-  / (доставка|доставку|доставки|доставляете|доставляєте|доставите|відправляєте|отправляете|пересилка|пересилку|надсилаєте|шлете|відправка в|отправка в|відправка до) /,
+  // Every case of "доставка" ("з доставкою", "с доставкой", "про доставку") and "пересилка".
+  / (доставк\p{L}*|пересилк\p{L}*|пересылк\p{L}*|доставляете|доставляєте|доставите|відправляєте|отправляете|надсилаєте|шлете|відправка в|отправка в|відправка до) /u,
 ]
 const STOCK = [
   / (available|in stock|any left|left|still have|do you have|have any|got any|is there|are there|have you got|still there|sold out|back in stock|restock) /,
@@ -145,14 +146,25 @@ function findRegion(list: ShippingRegion[], t: string): ShippingRegion | undefin
 
 const NOT_PLACES = new Set(['it', 'them', 'me', 'you', 'my', 'the', 'a', 'this', 'that', 'there', 'here', 'home', 'mine', 'us'])
 
+// A place as written: capitalised words taken together ("New Zealand", "Нью-Йорк"), else one word.
+// Any letters, so "Kraków" stays whole. Case matters here, so it is matched apart from the words before it.
+const PLACE = /(\p{Lu}[\p{L}'’-]*(?:\s+\p{Lu}[\p{L}'’-]*){0,2}|\p{L}[\p{L}'’-]+)/uy
+const BEFORE_PLACE = [
+  /(?<![\p{L}])(?:ship|ships|shipping|deliver|delivers|delivery|send|post|postage|mail|much)\s+(?:it\s+|them\s+)?(?:to|in)\s+(?:the\s+)?/giu,
+  /(?:доставк\p{L}*|доставля\p{L}*|відправля\p{L}*|отправля\p{L}*|пересилк\p{L}*|пересылк\p{L}*|надсила\p{L}*|відправк\p{L}*|отправк\p{L}*)(?:\s+\p{L}+)?\s+(?:в|у|до|во)\s+/giu,
+]
+
 /** The place the customer named ("ship to Norway" -> "Norway"), for an honest "not in your list". */
 function namedPlace(raw: string): string | undefined {
-  const m =
-    /\b(?:ship|shipping|deliver|delivery|send|post|postage|mail|much)\s+(?:it\s+|them\s+)?(?:to|in)\s+(?:the\s+)?([A-Za-z][A-Za-z-]+)/i.exec(raw) ??
-    /(?:доставк\p{L}*|доставля\p{L}*|відправля\p{L}*|отправля\p{L}*|пересилк\p{L}*|надсила\p{L}*|відправк\p{L}*|отправк\p{L}*)(?:\s+\p{L}+)?\s+(?:в|у|до|во)\s+(\p{L}+)/iu.exec(raw)
-  const p = m?.[1]
-  if (!p || NOT_PLACES.has(p.toLowerCase())) return undefined
-  return p[0].toUpperCase() + p.slice(1)
+  for (const before of BEFORE_PLACE) {
+    before.lastIndex = 0
+    const m = before.exec(raw)
+    if (!m) continue
+    PLACE.lastIndex = m.index + m[0].length
+    const p = PLACE.exec(raw)?.[1]
+    if (p && !NOT_PLACES.has(p.toLowerCase())) return p[0].toUpperCase() + p.slice(1)
+  }
+  return undefined
 }
 
 function itemName(c: CatalogueItem, lang: Lang): string {

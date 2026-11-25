@@ -246,3 +246,22 @@ test('photo, sticker, video without a caption: each is named; a photo with a cap
   handleUpdate(s.db, { update_id: 1, business_message: { ...customerMessage(2, 'Jonas', 'Got your photo, thanks!', Math.floor(Date.now() / 1000)).business_message!, from: { id: OWNER_ID, first_name: 'Olena' }, business_connection_id: BC_ID } })
   assert.equal(listInbox(s.db).filter((c) => c.chatId === 2).length, 0)
 })
+
+// ---- P0-7d: "з доставкою" is a shipping question; a place name is never cut ----
+
+test('"з доставкою в Краків" is a shipping question for her, not a price-only draft; "Kraków" stays whole', async () => {
+  const s = await shop()
+  let { r, c } = say(s, 3, 'Скільки коштує синя чашка з подарунковим пакуванням з доставкою в Краків, щоб була до п\'ятниці?')
+  assert.deepEqual([r.intent, c?.missing, c?.draft], ['exception:shipping', 'Краків is not in your shipping list', ''])
+  ;({ r, c } = say(s, 2, 'How much is the blue mug gift wrapped with delivery to Kraków by Friday?'))
+  assert.deepEqual([r.intent, c?.missing, c?.draft], ['exception:shipping', 'Kraków is not in your shipping list', ''])
+  ;({ r, c } = say(s, 4, 'Сколько стоит синяя кружка с доставкой в Польшу?'))
+  assert.equal(r.intent, 'answer:shipping')
+  assert.match(c!.draft, /отправляем в Польшу: 9 EUR/)
+  ;({ c } = say(s, 5, 'Do you ship to New Zealand?'))
+  assert.equal(c?.missing, 'New Zealand is not in your shipping list')
+  ;({ c } = say(s, 6, 'can you post it to são paulo'))
+  assert.equal(c?.missing, 'São is not in your shipping list', 'lower case: one word, but no letter lost')
+  ;({ c } = say(s, 1, 'А доставка в Нью-Йорк есть?'))
+  assert.equal(c?.missing, 'Нью-Йорк is not in your shipping list')
+})
