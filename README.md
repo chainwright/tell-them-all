@@ -5,7 +5,7 @@ For one-person shops that sell through Telegram. Say one phrase on Even Realitie
 Entry for the Even Realities "Heads Up" hackathon (DoraHacks, 23–29 Nov 2026). Track 01 Messaging & News, plus Best Telegram integration.
 Author: Elite Product LLC.
 
-**Live server:** `https://tellthemall.149-248-46-73.sslip.io` with the real shop bot [@TellThemAllDemoBot](https://t.me/TellThemAllDemoBot) (webhook set, 25 Nov 2026). Send `/start` to the bot and the server answers with one line on where updates come and how STOP works (checked up to Telegram's API; the first answer to a real account is step 1 of the test below). The glasses side runs in the Even Hub simulator against that server (`npm run sim-live`, see "Live server"). The two-customer test through a real Telegram Business account is in `devlog/REAL_BOT_TEST.md`.
+**Live server:** `https://tellthemall.149-248-46-73.sslip.io` with the real shop bot [@TellThemAllDemoBot](https://t.me/TellThemAllDemoBot) (webhook set, 25 Nov 2026). Send `/start` to the bot and the server answers with one line on where updates come and how STOP works . The glasses side runs in the Even Hub simulator against that server (`npm run sim-live`, see "Live server"). One full run through a real Telegram Business account (two customers, EN and UK, STOP, "batch shipped") passed on 25 Nov 2026: `devlog/LIVE_RUN_2026-11-25.md`.
 
 ## How it works
 
@@ -295,7 +295,7 @@ Not in these numbers: the swipes through all 9 messages and the "Send to 8?" que
 
 - Built and tested in the simulator only. We have no G2 hardware, and the simulator does not reproduce BLE timing or the locked-phone lifecycle.
 - Simulator 0.9.5 does not draw the system exit dialog. It receives `shutDownPageContainer` and clears the display (see `docs/probes/PROBES.md`).
-- The live server is connected to the real bot (webhook set and checked, one real Bot API call made), but no customer message has gone through a real Telegram Business connection yet: that needs a seller account and two customer accounts (`devlog/REAL_BOT_TEST.md`). Every number in "Measured" and in the day run is from `FakeBotApi`.
+- One live run through a real Telegram Business connection so far (25 Nov 2026, `devlog/LIVE_RUN_2026-11-25.md`): one seller account (our team, free Telegram, no Premium) and two customer accounts that are also our team, not strangers. The glasses side was the Even Hub simulator, not a G2. Every number in "Measured" and in the day run is still from `FakeBotApi`.
 - The live server is one small shared VM on a demo origin (`sslip.io`), not a shop's own server. Speech-to-text there takes about 12 s per short phrase (2 vCPU, no GPU). It keeps running only as long as that VM does.
 - The store build's WebView origin is not known to us yet, so `ALLOWED_ORIGINS` on the live server lists only the local dev and simulator origins.
 - The microphone path is checked up to the server, not from a real G2. The simulator on this Mac has no input device, so `sim-batch` plays the microphone: it posts the fixture WAV (made with macOS `say`) as 100 ms PCM chunks to the same route the app uses. A real voice in a noisy studio will be harder than `say`.
@@ -307,7 +307,7 @@ Not in these numbers: the swipes through all 9 messages and the "Send to 8?" que
 - Tracking numbers are matched by first name or @username only; a courier list with surnames only is not matched (it is said back).
 - Daily questions use rules too. A word form that is not in the catalogue's list ("зелені вази") or a question without the usual words ("how much longer?") becomes a card for the seller, not a draft. Matching was measured on our own hand-labelled messages, not on a real shop's chats.
 - Emoji are removed from the glasses text because the firmware font has none. The messages that go out are unchanged.
-- No real seller has used it yet.
+- No real shop has used it yet: the live run used our own accounts.
 
 ## Dependencies
 
