@@ -46,14 +46,14 @@ const start: State = { screen: { name: 'inbox' }, cards: CARDS, shopConnected: t
 const on = (screen: State['screen']): State => ({ ...start, screen })
 const flat = (v: { text: string }) => v.text.replace(/\n/g, ' ')
 
-test('ask again: the card names what she told and when; Resend is the first item', () => {
+test('ask again: the card names what she told and when; Resend is right under Later', () => {
   const v = view(on({ name: 'card', cardId: 2 }), NOW)
   const t = when(nowS - 3600, NOW)
   assert.equal(v.text.split('\n')[0], 'Anna asks again: "any news?"')
   // Resend sends exactly what she was told, so that text is on screen in full.
   assert.ok(flat(v).includes(`You told Anna ${t} (Resend sends it again): "${told}"`), flat(v))
-  assert.deepEqual(v.items, ['Resend to Anna', 'Edit', 'Later'])
-  assert.deepEqual(reduce(on({ name: 'card', cardId: 2 }), { type: 'click', index: 0 }).effects, [{ type: 'act', cardId: 2, action: 'send', shown: told }])
+  assert.deepEqual(v.items, ['Later', 'Resend to Anna', 'Edit'])
+  assert.deepEqual(reduce(on({ name: 'card', cardId: 2 }), { type: 'click', index: 1 }).effects, [{ type: 'act', cardId: 2, action: 'send', shown: told }])
 })
 
 test('ask again with a newer fact: "Send update" with the new text; asked before the update: "Done, update answered it"', () => {
@@ -61,7 +61,7 @@ test('ask again with a newer fact: "Send update" with the new text; asked before
   assert.match(v.text, /You told Tom 2 d ago: "Hi Tom, sorry - orde/)
   assert.match(v.text, /Your list: blue mug - shipped since/)
   assert.match(flat(v), /You send from your Telegram: "Hi Tom, yes - your blue mug shipped\."/)
-  assert.deepEqual(v.items, ['Send update to Tom', 'Edit', 'Later'])
+  assert.deepEqual(v.items, ['Later', 'Send update to Tom', 'Edit'])
   const before = view(on({ name: 'card', cardId: 3 }), NOW)
   assert.match(before.text, /Your update at \d\d:\d\d answered it/)
   assert.deepEqual(before.items, ['Done, update answered it', 'Resend to Olena', 'Later'])
@@ -71,7 +71,7 @@ test('answer from the list shows the row it used; exception says what is missing
   const a = view(on({ name: 'card', cardId: 1 }), NOW)
   assert.equal(a.text.split('\n')[1], 'Your list: blue mug - 2 left')
   assert.equal(a.text.split('\n').slice(2).join(' '), 'You send from your Telegram: "Hi C1, yes, the blue mug is in stock - 2 left. Shall I keep one for you?"')
-  assert.deepEqual(a.items, ['Send to C1', 'Edit', 'Later'])
+  assert.deepEqual(a.items, ['Later', 'Send to C1', 'Edit'])
   const e = view(on({ name: 'card', cardId: 5 }), NOW)
   assert.equal(flat(e), 'Priya: "Do you ship to Norway?" Norway is not in your shipping list - answer by voice')
   assert.deepEqual(e.items, ['Answer by voice', 'Later', 'Done, no reply'])
@@ -80,16 +80,16 @@ test('answer from the list shows the row it used; exception says what is missing
   assert.match(view(r.state, NOW).text, /^Answer Priya: "Do you ship to Norway\?"\nNorway is not in your shipping list/)
 })
 
-test('voice answer: preview exactly what goes out, then Send / Say it again / Later', () => {
+test('voice answer: preview exactly what goes out, then Later / Send / Say it again', () => {
   const s = on({ name: 'edit', cardId: 5, listening: false, heardMs: 1800, heard: 'Yes, Norway is 18 EUR, about a week.' })
   const v = view(s, NOW)
-  assert.deepEqual(v.items, ['Send to Priya', 'Say it again', 'Later'])
+  assert.deepEqual(v.items, ['Later', 'Send to Priya', 'Say it again'])
   assert.match(v.text, /"Yes, Norway is 18 EUR, about a week\."/)
-  assert.deepEqual(reduce(s, { type: 'click', index: 0 }).effects, [{ type: 'act', cardId: 5, action: 'send', text: 'Yes, Norway is 18 EUR, about a week.' }])
-  const again = reduce(s, { type: 'click', index: 1 })
+  assert.deepEqual(reduce(s, { type: 'click', index: 1 }).effects, [{ type: 'act', cardId: 5, action: 'send', text: 'Yes, Norway is 18 EUR, about a week.' }])
+  const again = reduce(s, { type: 'click', index: 2 })
   assert.equal(again.state.screen.name, 'edit')
   assert.equal((again.state.screen as { heard?: string }).heard, undefined)
-  assert.deepEqual(reduce(s, { type: 'click', index: 2 }).effects, [{ type: 'act', cardId: 5, action: 'later' }])
+  assert.deepEqual(reduce(s, { type: 'click', index: 0 }).effects, [{ type: 'act', cardId: 5, action: 'later' }])
 })
 
 test('privacy opened from a card goes back to that card', () => {

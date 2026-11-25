@@ -130,7 +130,7 @@ test('glasses: an add-order card says what goes on the list and offers our own a
   // A long confirmation is split into pages; the actions are on the last one.
   for (let i = 0; i < 4 && !view(s).items; i++) s = reduce(s, { type: 'scroll', dir: 'down' }).state
   const v = view(s)
-  assert.deepEqual(v.items, ['Add order, paid · tell Anna', 'Add, not paid yet · tell Anna', 'Later'])
+  assert.deepEqual(v.items, ['Later', 'Add order, paid · tell Anna', 'Add, not paid yet · tell Anna'])
   assert.doesNotMatch(v.text, /✅/)
   const lena = cards.find((c) => c.customer === 'Lena')!
   assert.deepEqual(view({ ...s, screen: { name: 'card', cardId: lena.id } }).items, ['Add order, paid, no message', 'Add order, no message', 'Later'])

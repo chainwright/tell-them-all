@@ -91,7 +91,7 @@ test('preview: swipe through all 9 to the summary, tap removes a name (and puts 
   assert.equal(seen[0], '1/9 · Anna · from your Telegram')
   assert.equal(seen[8], '9/9 · Lena · not from the glasses')
   assert.deepEqual(s.screen, { name: 'preview', id: 5, index: 9 }, 'the summary after the last message')
-  assert.deepEqual(view(s).items, ['Send to 8', 'Later'])
+  assert.deepEqual(view(s).items, ['Later', 'Send to 8'])
   s = reduce(s, { type: 'scroll', dir: 'up' }).state
   assert.match(view(s).text, /Not sent: can't message from here[\s\S]*tap = remind me/)
   assert.deepEqual(reduce(s, { type: 'click' }).effects, [{ type: 'fanout_act', id: 5, action: 'remind' }])
@@ -102,13 +102,13 @@ test('preview: swipe through all 9 to the summary, tap removes a name (and puts 
   assert.match(view(rm.state).text, /Left out/)
   const back = reduce(rm.state, { type: 'double' })
   assert.deepEqual(back.state.screen, { name: 'fanout', id: 5 })
-  assert.deepEqual(view(back.state).items?.[0], 'Send to 7', 'leaving someone out keeps the rest seen')
+  assert.deepEqual(view(back.state).items?.[1], 'Send to 7', 'leaving someone out keeps the rest seen')
   assert.deepEqual(reduce(rm.state, { type: 'click' }).effects, [{ type: 'fanout_act', id: 5, action: 'unskip', chatId: 2 }])
 })
 
 test('Send: 5 s countdown with double tap = cancel, then progress, then the result with Remind me', () => {
   let s: State = seenAll({ ...inbox([batch()]), screen: { name: 'fanout', id: 5 } })
-  const send = reduce(s, { type: 'click', index: 0 })
+  const send = reduce(s, { type: 'click', index: 1 })
   assert.deepEqual(send.effects, [{ type: 'fanout_act', id: 5, action: 'send', shown: sendable(batch()).map((r) => ({ chatId: r.chatId, text: r.text })) }, { type: 'watch', id: 5 }])
   s = reduce(send.state, { type: 'fanout', fanout: batch({ status: 'scheduled', msLeft: 5000 }), at: 1000 }).state
   assert.deepEqual(s.screen, { name: 'sending', id: 5, deadline: 6000 })
@@ -153,8 +153,8 @@ test('Edit by voice: heard text becomes the reply, one tap sends exactly that', 
   s = reduce(s, { type: 'heard', res: { ok: true, transcript: 'Yes, it went out today.', message: '', seconds: 1.4, sttMs: 1000 } }).state
   const v = view(s)
   assert.match(v.text, /"Yes, it went out today\."/)
-  assert.deepEqual(v.items, ['Send to Anna', 'Say it again', 'Later'])
-  assert.deepEqual(reduce(s, { type: 'click', index: 0 }).effects, [{ type: 'act', cardId: 1, action: 'send', text: 'Yes, it went out today.' }])
+  assert.deepEqual(v.items, ['Later', 'Send to Anna', 'Say it again'])
+  assert.deepEqual(reduce(s, { type: 'click', index: 1 }).effects, [{ type: 'act', cardId: 1, action: 'send', text: 'Yes, it went out today.' }])
 })
 
 test('voice uplink: numbered ~300 ms chunks in order, early audio waits for the session', async () => {

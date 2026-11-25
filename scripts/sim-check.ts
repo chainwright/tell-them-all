@@ -1,6 +1,6 @@
 // Headless self-check in the Even Hub simulator (what an automated judge may run):
 //  ready marker, lit pixels after boot, double tap = back on an inner page,
-//  one business message answered by a tap through the fake Bot API,
+//  one business message answered from the glasses (swipe to Send, tap) through the fake Bot API,
 //  exit dialog on root double tap, and no console errors.
 // Exit code 0 = all green. Screenshots go to docs/probes/.
 import * as L from './simlib.ts'
@@ -41,14 +41,10 @@ async function main(): Promise<number> {
   await L.sleep(600)
   const card = await L.screenshot()
   L.savePng(card, 'docs/probes/check-02-card.png')
-  // Send is the first row, and a tap on the first row names no row: the app asks first.
+  // A tap on the first row names no row, so the first row is "Later" and can never send.
+  // Send is row 2: one swipe down, one tap, and no question in between.
   mark = L.lastId()
-  await L.input('click')
-  await L.waitLog(/screen=card card=\d+ confirm/, 5000, mark)
-  await L.sleep(500)
-  L.savePng(await L.screenshot(), 'docs/probes/check-02b-confirm.png')
-  mark = L.lastId()
-  await L.input('click')
+  await L.pickRow(1)
   await L.waitLog(/action send card=\d+ ok=true status=scheduled/, 8000, mark)
   await L.sleep(1200)
   L.savePng(await L.screenshot(), 'docs/probes/check-02c-countdown.png')
@@ -59,12 +55,12 @@ async function main(): Promise<number> {
   L.savePng(sent, 'docs/probes/check-03-sent.png')
   const first = be.bot.sent[0]
   check(
-    'one tap sent one reply through the Bot API (fake)',
+    'swipe to Send + one tap sent one reply through the Bot API (fake), with no "Send to …?" question',
     be.bot.sent.length === 1 && first?.chat_id === 7001 && first?.business_connection_id === 'bc-demo-shop',
     first ? `chat ${first.chat_id} via ${first.business_connection_id}: "${first.text}"` : 'nothing sent',
   )
 
-  // Back to the root list after the confirmation, then root double tap = system exit dialog.
+  // Back to the root list after the result, then root double tap = system exit dialog.
   mark = L.lastId()
   await L.waitLog('screen=inbox', 6000, mark)
   await L.sleep(800)

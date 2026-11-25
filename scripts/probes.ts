@@ -45,8 +45,10 @@ async function main(): Promise<void> {
     await L.input('long_press_release')
   })
 
-  // Edit is the second row; hold to talk there.
+  // Rows on a card: Later / Send / Edit. Edit is the third row; hold to talk there.
   await step('open_edit', async () => {
+    await L.input('down')
+    await L.sleep(400)
     await L.input('down')
     await L.sleep(600)
     await L.input('click')

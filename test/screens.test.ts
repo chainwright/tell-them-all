@@ -34,12 +34,12 @@ test('root double tap exits through the system dialog; inner pages go back', () 
   assert.deepEqual(r.effects, [{ type: 'mic', on: false, discard: true }])
 })
 
-test('tap on a list row opens that card; the card offers our own Send / Edit / Later', () => {
+test('tap on a list row opens that card; the card offers our own Later / Send / Edit', () => {
   const s = inbox([card(1), card(2)])
   const r = reduce(s, { type: 'click', index: 1 })
   assert.deepEqual(r.state.screen, { name: 'card', cardId: 2 })
   const v = view(r.state)
-  assert.deepEqual(v.items, ['Send to C2', 'Edit', 'Later'])
+  assert.deepEqual(v.items, ['Later', 'Send to C2', 'Edit'])
   assert.ok(!v.menu.some((m) => /send|later|edit/i.test(m.itemName)), 'menu holds only secondary actions')
 })
 
@@ -52,10 +52,10 @@ test('a click with no index (simulator sysEvent) falls back to the first row; it
 
 test('Send emits one act effect and shows progress; Later is its own action', () => {
   const s: State = { ...inbox([card(1)]), screen: { name: 'card', cardId: 1 } }
-  const send = reduce(s, { type: 'click', index: 0 })
+  const send = reduce(s, { type: 'click', index: 1 })
   assert.deepEqual(send.effects, [{ type: 'act', cardId: 1, action: 'send', shown: 'Hi C1, yes!' }])
   assert.equal(send.state.screen.name, 'result')
-  assert.deepEqual(reduce(s, { type: 'click', index: 2 }).effects, [{ type: 'act', cardId: 1, action: 'later' }])
+  assert.deepEqual(reduce(s, { type: 'click', index: 0 }).effects, [{ type: 'act', cardId: 1, action: 'later' }])
 })
 
 test('an unreachable customer gets no Send button and an honest reason', () => {

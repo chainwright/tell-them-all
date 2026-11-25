@@ -3,7 +3,9 @@
 //
 // Rule: nothing the seller approves is ever cut. A draft that does not fit one screen is split
 // into pages, and Send is offered only on the last one. A fan-out is sent only after every
-// message was on screen. A tap that does not say which row it was never sends.
+// message was on screen. A tap that does not say which row it was never sends: the first row
+// (the one a tap can land on without saying so) is "Later" wherever a row sends, so Send is
+// always a named tap and needs no second question. The 5 s cancel window follows every Send.
 import type { ActionResponse, Card, CardAction, Fanout, FanoutAction, FanoutRecipient, VoiceEndResponse, VoicePurpose } from '../../shared/types.ts'
 import { fnv } from '../../shared/hash.ts'
 
@@ -31,9 +33,9 @@ export type Screen =
   | { name: 'setup'; reason: SetupReason }
   /** `page`: which five rows of a long list. */
   | { name: 'inbox'; page?: number }
-  /** `page`: which page of a long card; `confirm`: "Send to Anna?" after a tap that named no row. */
-  | { name: 'card'; cardId: number; page?: number; confirm?: boolean; note?: string }
-  | { name: 'edit'; cardId: number; listening: boolean; heardMs: number; micError?: boolean; thinking?: boolean; heard?: string; note?: string; page?: number; confirm?: boolean; byTap?: boolean }
+  /** `page`: which page of a long card. */
+  | { name: 'card'; cardId: number; page?: number; note?: string }
+  | { name: 'edit'; cardId: number; listening: boolean; heardMs: number; micError?: boolean; thinking?: boolean; heard?: string; note?: string; page?: number; byTap?: boolean }
   /** `wait`: the server has not answered yet (no auto-return to the list). */
   | { name: 'result'; text: string; ok: boolean; wait?: boolean }
   /** One-to-one Send accepted: the cancel window. `deadline` is local time (ms). */
@@ -44,9 +46,9 @@ export type Screen =
   /** `byTap`: started with a tap, so a tap (not a release) ends it. */
   | { name: 'say'; listening: boolean; heardMs: number; thinking?: boolean; micError?: boolean; note?: string; byTap?: boolean }
   /** The one-to-many card: who gets what. */
-  | { name: 'fanout'; id: number; page?: number; confirm?: boolean; note?: string }
+  | { name: 'fanout'; id: number; page?: number; note?: string }
   /** Swipe through every message before sending; index = recipients.length is the summary with Send. */
-  | { name: 'preview'; id: number; index: number; note?: string; confirm?: boolean }
+  | { name: 'preview'; id: number; index: number; note?: string }
   /** 5 s cancel window, then progress, then the result. `deadline` is local time (ms). */
   | { name: 'sending'; id: number; deadline?: number }
 
@@ -266,6 +268,13 @@ export function askedAfterUpdate(card: Card): boolean {
 
 const label = (s: string) => cutBytes(cut(s, 40))
 
+/**
+ * Row 1 wherever another row sends. A tap on the first row can arrive without its row index
+ * (docs/probes/PROBES.md), so the first row must be the harmless one: a stray or unnamed tap
+ * puts the card off, it never sends. Send is row 2, and a tap there always names its row.
+ */
+const LATER = { label: 'Later', choice: 'later' as const }
+
 export function cardChoices(card: Card): Array<{ label: string; choice: CardChoice }> {
   const who = card.customer
   if (card.status === 'unknown') return [{ label: 'Done, it went out', choice: 'done' }, { label: 'Later', choice: 'later' }]
@@ -275,6 +284,7 @@ export function cardChoices(card: Card): Array<{ label: string; choice: CardChoi
     // Can't message them from here, but the order can still go on the list, and she can
     // mark it done once she told them from her phone.
     if (card.kind === 'add_order') {
+      // No message goes out here, so the first row may act.
       const paid = { label: 'Add order, paid, no message', choice: 'add_order_paid' as const }
       const unpaid = { label: 'Add order, no message', choice: 'add_order' as const }
       return [...(card.paid ? [paid, unpaid] : [unpaid, paid]), { label: 'Later', choice: 'later' }]
@@ -286,7 +296,7 @@ export function cardChoices(card: Card): Array<{ label: string; choice: CardChoi
     // "Paid" is the seller's call: the customer's "paid" only changes which choice comes first.
     const paid = { label: label(`Add order, paid · tell ${who}`), choice: 'add_order_paid' as const }
     const unpaid = { label: label(card.paid ? `Add, not paid yet · tell ${who}` : `Add order + tell ${who}`), choice: 'add_order' as const }
-    return [...(card.paid ? [paid, unpaid] : [unpaid, { ...paid, label: label(`Add, already paid · tell ${who}`) }]), { label: 'Later', choice: 'later' }]
+    return [LATER, ...(card.paid ? [paid, unpaid] : [unpaid, { ...paid, label: label(`Add, already paid · tell ${who}`) }])]
   }
   if (card.kind === 'exception') {
     return [{ label: 'Answer by voice', choice: 'edit' }, { label: 'Later', choice: 'later' }, { label: 'Done, no reply', choice: 'done' }]
@@ -298,9 +308,9 @@ export function cardChoices(card: Card): Array<{ label: string; choice: CardChoi
       // She asked before the update went out; the update already answered her.
       return [{ label: 'Done, update answered it', choice: 'done' }, send, { label: 'Later', choice: 'later' }]
     }
-    return [send, { label: 'Edit', choice: 'edit' }, { label: 'Later', choice: 'later' }]
+    return [LATER, send, { label: 'Edit', choice: 'edit' }]
   }
-  return [{ label: label(`Send to ${who}`), choice: 'send' }, { label: 'Edit', choice: 'edit' }, { label: 'Later', choice: 'later' }]
+  return [LATER, { label: label(`Send to ${who}`), choice: 'send' }, { label: 'Edit', choice: 'edit' }]
 }
 
 /** Choices that send something to the customer. */
@@ -394,10 +404,10 @@ export function fanoutChoices(f: Fanout, seen = false): Array<{ label: string; c
   const n = sendable(f).length
   const all = f.recipients.length
   if (seen && n > 0) {
-    // Two rows, so the whole card (every name) still fits above them.
+    // Two rows, so the whole card (every name) still fits above them. Later first: see LATER.
     return [
-      { label: `Send to ${n}`, choice: 'send' },
       { label: 'Later', choice: 'later' },
+      { label: `Send to ${n}`, choice: 'send' },
     ]
   }
   return [
@@ -408,7 +418,7 @@ export function fanoutChoices(f: Fanout, seen = false): Array<{ label: string; c
 
 function summaryChoices(f: Fanout): Array<{ label: string; choice: 'send' | 'later' }> {
   const n = sendable(f).length
-  return n > 0 ? [{ label: `Send to ${n}`, choice: 'send' }, { label: 'Later', choice: 'later' }] : [{ label: 'Later', choice: 'later' }]
+  return n > 0 ? [{ label: 'Later', choice: 'later' }, { label: `Send to ${n}`, choice: 'send' }] : [{ label: 'Later', choice: 'later' }]
 }
 
 /** After a send there is nothing to choose: whoever was not reached is already in the list to tell. */
@@ -438,7 +448,7 @@ export function isRoot(screen: Screen): boolean {
   return screen.name === 'inbox' || screen.name === 'setup'
 }
 
-/** A tap that says which row it was. A bare tap (no index, no name) is the first row or a stray tap: never Send. */
+/** A tap that says which row it was. A bare tap (no index, no name) is the first row or a stray tap: never Send (the first row never is). */
 const named = (input: { index?: number; itemName?: string }) => input.index !== undefined || input.itemName !== undefined
 
 function sendFanout(state: State, f: Fanout): { state: State; effects: Effect[] } {
@@ -506,7 +516,7 @@ export function reduce(state: State, input: Input): { state: State; effects: Eff
       return to({ name: 'say', listening: false, heardMs: s.heardMs, note: res.message })
     }
     if (s.name === 'edit') {
-      return to({ ...s, listening: false, thinking: false, page: 0, confirm: false, heard: res.ok && res.transcript ? res.transcript : undefined, note: res.ok ? undefined : res.message })
+      return to({ ...s, listening: false, thinking: false, page: 0, heard: res.ok && res.transcript ? res.transcript : undefined, note: res.ok ? undefined : res.message })
     }
     return { state, effects: [] }
   }
@@ -514,10 +524,6 @@ export function reduce(state: State, input: Input): { state: State; effects: Eff
   if (input.type === 'double') {
     // Root: the system exit dialog. Everywhere else: one step back.
     if (isRoot(s)) return { state, effects: [{ type: 'exit' }] }
-    if (s.name === 'card' && s.confirm) return to({ ...s, confirm: false })
-    if (s.name === 'edit' && s.confirm) return to({ ...s, confirm: false })
-    if (s.name === 'fanout' && s.confirm) return to({ ...s, confirm: false })
-    if (s.name === 'preview' && s.confirm) return to({ ...s, confirm: false })
     if (s.name === 'edit') return to({ name: 'card', cardId: s.cardId }, s.listening ? [{ type: 'mic', on: false, discard: true }] : [])
     if (s.name === 'say') return to({ name: 'inbox' }, s.listening ? [{ type: 'mic', on: false, discard: true }] : [])
     if (s.name === 'preview') return to({ name: 'fanout', id: s.id })
@@ -586,12 +592,11 @@ export function reduce(state: State, input: Input): { state: State; effects: Eff
       }
       if (input.type === 'scroll' && input.dir === 'up' && v.pages) return to({ ...s, page: v.pages.at - 1 })
       if (input.type === 'click') {
-        if (s.confirm) return sendFanout(state, f)
         const choices = fanoutChoices(f, isSeen(state, f))
         const picked = pickByLabel(choices.map((c) => c.label), input, choices)
         if (picked?.choice === 'preview') return to({ name: 'preview', id: f.id, index: 0 })
         if (picked?.choice === 'later') return to({ name: 'inbox' }, [{ type: 'fanout_act', id: f.id, action: 'later' }])
-        if (picked?.choice === 'send') return named(input) ? sendFanout(state, f) : to({ ...s, confirm: true })
+        if (picked?.choice === 'send' && named(input)) return sendFanout(state, f)
       }
       break
     }
@@ -603,11 +608,10 @@ export function reduce(state: State, input: Input): { state: State; effects: Eff
         // The summary after the last message: Send is here.
         if (input.type === 'scroll' && input.dir === 'up') return to({ name: 'preview', id: s.id, index: n - 1 })
         if (input.type === 'click') {
-          if (s.confirm) return sendFanout(state, f)
           const choices = summaryChoices(f)
           const picked = pickByLabel(choices.map((c) => c.label), input, choices)
           if (picked?.choice === 'later') return to({ name: 'inbox' }, [{ type: 'fanout_act', id: f.id, action: 'later' }])
-          if (picked?.choice === 'send') return named(input) ? sendFanout(state, f) : to({ ...s, confirm: true })
+          if (picked?.choice === 'send' && named(input)) return sendFanout(state, f)
         }
         break
       }
@@ -646,13 +650,6 @@ export function reduce(state: State, input: Input): { state: State; effects: Eff
     case 'card': {
       const card = find(state, s.cardId)
       if (!card) return to({ name: 'inbox' })
-      if (s.confirm) {
-        if (input.type === 'click') {
-          const first = cardChoices(card)[0]
-          if (first.choice !== 'edit') return actOn(state, card, first.choice)
-        }
-        break
-      }
       const v = view(state)
       if (v.pages && v.pages.at < v.pages.of - 1) {
         if (input.type === 'click' || (input.type === 'scroll' && input.dir === 'down')) return to({ ...s, page: v.pages.at + 1, note: undefined })
@@ -668,14 +665,15 @@ export function reduce(state: State, input: Input): { state: State; effects: Eff
         )
         if (!picked) break
         if (picked.choice === 'edit') return to({ name: 'edit', cardId: card.id, listening: false, heardMs: 0 })
-        if (!named(input) && sends(card, picked.choice)) return to({ ...s, confirm: true })
+        // Belt and braces: a row that sends is never row 1, so a tap that reaches it has named it.
+        if (!named(input) && sends(card, picked.choice)) break
         return actOn(state, card, picked.choice)
       }
       break
     }
     case 'edit': {
       if (input.type === 'long') {
-        return to({ ...s, listening: true, heardMs: 0, micError: false, heard: undefined, note: undefined, page: 0, confirm: false }, [
+        return to({ ...s, listening: true, heardMs: 0, micError: false, heard: undefined, note: undefined, page: 0 }, [
           { type: 'mic', on: true, purpose: 'reply', cardId: s.cardId },
         ])
       }
@@ -686,7 +684,6 @@ export function reduce(state: State, input: Input): { state: State; effects: Eff
         const card = find(state, s.cardId)
         if (!card || card.channel === 'phone') break
         const send = () => to({ name: 'result', text: `Sending to ${card.customer}…`, ok: true, wait: true }, [{ type: 'act', cardId: card.id, action: 'send', text: s.heard }])
-        if (s.confirm) return input.type === 'click' ? send() : { state, effects: [] }
         const v = view(state)
         if (v.pages && v.pages.at < v.pages.of - 1) {
           if (input.type === 'click' || (input.type === 'scroll' && input.dir === 'down')) return to({ ...s, page: v.pages.at + 1 })
@@ -695,17 +692,17 @@ export function reduce(state: State, input: Input): { state: State; effects: Eff
         }
         if (input.type === 'click') {
           const choices = editChoices(card)
-          const pick = pickByLabel(choices.map((c) => c.label), input, choices)?.choice ?? 'send'
+          const pick = pickByLabel(choices.map((c) => c.label), input, choices)?.choice
           if (pick === 'again') return to({ ...s, heard: undefined, page: 0, note: 'Hold the touchpad and say it again.' })
           if (pick === 'later') return to({ name: 'result', text: `Saving ${card.customer}…`, ok: true, wait: true }, [{ type: 'act', cardId: card.id, action: 'later' }])
-          return named(input) ? send() : to({ ...s, confirm: true })
+          if (pick === 'send' && named(input)) return send()
         }
         break
       }
       // Nothing heard yet: a tap starts talking, the next tap ends it (hold also works).
       if (input.type === 'click' && s.listening && s.byTap) return to({ ...s, listening: false, thinking: true }, [{ type: 'mic', on: false }])
       if (input.type === 'click' && !s.listening && !s.thinking) {
-        return to({ ...s, listening: true, heardMs: 0, micError: false, heard: undefined, note: undefined, page: 0, confirm: false, byTap: true }, [
+        return to({ ...s, listening: true, heardMs: 0, micError: false, heard: undefined, note: undefined, page: 0, byTap: true }, [
           { type: 'mic', on: true, purpose: 'reply', cardId: s.cardId },
         ])
       }
@@ -722,7 +719,7 @@ export function reduce(state: State, input: Input): { state: State; effects: Eff
 }
 
 export function editChoices(card: Card): Array<{ label: string; choice: 'send' | 'again' | 'later' }> {
-  return [{ label: cutBytes(`Send to ${card.customer}`), choice: 'send' }, { label: 'Say it again', choice: 'again' }, { label: 'Later', choice: 'later' }]
+  return [{ label: 'Later', choice: 'later' }, { label: cutBytes(`Send to ${card.customer}`), choice: 'send' }, { label: 'Say it again', choice: 'again' }]
 }
 
 /** Lists report the clicked row by index, by name, or (in some hosts) not at all; then it is the first row. */
@@ -871,7 +868,6 @@ export function view(state: State, now = Date.now()): View {
     case 'fanout': {
       const f = findFanout(state, s.id)
       if (!f) return view({ ...state, screen: { name: 'inbox' } })
-      if (s.confirm) return textView([L(`Send to ${sendable(f).length}?`, BRIGHT), ...wrapped(nameList(sendable(f)), MID), L(''), L('tap = yes, send · double tap = no', DIM)])
       const phone = f.recipients.filter((r) => r.channel === 'phone' && !r.skip)
       const live = sendable(f)
       const plus = f.arithmetic.includes('+') || f.arithmetic.includes('·')
@@ -895,7 +891,6 @@ export function view(state: State, now = Date.now()): View {
         const live = sendable(f)
         const phone = f.recipients.filter((r) => r.channel === 'phone' && !r.skip)
         const left = f.recipients.filter((r) => r.skip)
-        if (s.confirm) return textView([L(`Send to ${live.length}?`, BRIGHT), ...wrapped(nameList(live), MID), L(''), L('tap = yes, send · double tap = no', DIM)])
         const lines: Ln[] = [
           L(n === 1 ? 'You saw the message.' : `You saw all ${n} messages.`, DIM),
           ...(live.length ? wrapped(`Goes to ${live.length}: ${nameList(live)}`, BRIGHT) : [L('Nobody here can be messaged from the glasses.', BRIGHT)]),
@@ -958,14 +953,6 @@ export function view(state: State, now = Date.now()): View {
       const card = find(state, s.cardId)
       if (!card) return view({ ...state, screen: { name: 'inbox' } })
       const choices = cardChoices(card)
-      if (s.confirm) {
-        const first = choices[0].choice
-        const q =
-          first === 'add_order_paid' ? `Add the order as paid and tell ${card.customer}?`
-          : first === 'add_order' ? `Add the order and tell ${card.customer}?`
-          : `Send to ${card.customer}?`
-        return textView([L(q, BRIGHT), L('You can still cancel for 5 s after this.', MID), L(''), L('tap = yes · double tap = no', DIM)], MAIN_MENU)
-      }
       const lines = [...(s.note ? [L(cut(s.note, LINE), BRIGHT)] : []), ...cardLines(card, now)]
       return paged(lines, choices.map((c) => c.label), s.page ?? 0, card.customer, MAIN_MENU)
     }
@@ -974,7 +961,6 @@ export function view(state: State, now = Date.now()): View {
       const who = card?.customer ?? 'customer'
       const secs = (s.heardMs / 1000).toFixed(1)
       if (s.heard && card && card.channel !== 'phone') {
-        if (s.confirm) return textView([L(`Send to ${who}?`, BRIGHT), L('You can still cancel for 5 s after this.', MID), L(''), L('tap = yes · double tap = no', DIM)])
         const lines = [L(`Reply to ${who}, exactly as it goes out:`, MID), ...wrapped(`"${s.heard}"`, BRIGHT)]
         return paged(lines, editChoices(card).map((c) => c.label), s.page ?? 0, `Reply to ${who}`)
       }

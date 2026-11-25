@@ -4,7 +4,7 @@
 // to the same /api/voice route the app uses. Everything else is the real app and server,
 // with local whisper.cpp for speech-to-text and the fake Bot API for Telegram.
 //
-//  1. say "batch shipped" -> card with 9 names -> see all 9 messages -> Send (asks first) ->
+//  1. say "batch shipped" -> card with 9 names -> see all 9 messages -> Send (row 2: swipe, tap) ->
 //     double tap inside 5 s -> nothing sent
 //  2. say it again -> swipe preview of all 9 -> summary -> Send -> the simulator is killed in the cancel
 //     window (WebView gone) -> the server still sends all 8 reachable customers their own text,
@@ -62,7 +62,7 @@ async function speak(wav: string): Promise<{ releasedAt: number; seconds: number
 
 const fanoutNow = (id: number): Fanout => be.server.fanouts.get(id)!
 
-/** On the fan-out card: see all n messages, then Send on the summary (a first-row tap asks first). */
+/** On the fan-out card: see all n messages, then Send on the summary (row 2; row 1 is Later). */
 async function seeAllThenSend(n: number): Promise<number> {
   let m = L.lastId()
   await L.tapThrough(/screen=preview/) // "See all n messages" (after the card's pages, if any)
@@ -72,11 +72,9 @@ async function seeAllThenSend(n: number): Promise<number> {
     await L.waitLog(/screen=preview .*idx=\d+/, 4000, m)
     await L.sleep(200)
   }
+  await L.sleep(300)
   m = L.lastId()
-  await L.input('click')
-  await L.waitLog(/confirm/, 4000, m)
-  m = L.lastId()
-  await L.input('click')
+  await L.pickRow(1)
   return m
 }
 
@@ -149,11 +147,8 @@ try {
   await shot('day3-06b-summary.png')
   check('swipe preview reaches all 9 messages and the summary', pages.size === 10, `pages ${[...pages].join(',')}`)
   m = L.lastId()
-  await L.input('click') // "Send to 8" is the first row: the tap names no row, so it asks
-  await L.waitLog(/screen=preview .*confirm/, 4000, m)
-  await L.sleep(400)
-  await shot('day3-06c-confirm.png')
-  m = L.lastId()
+  await L.input('down') // row 1 is "Later"; "Send to 8" is row 2, and a tap there names its row
+  await L.sleep(300)
   await L.input('click')
   const tapAt = Date.now()
   await L.waitLog(/fanout send id=\d+ ok=true/, 5000, m)

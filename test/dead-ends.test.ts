@@ -409,7 +409,7 @@ test('after STOP an ask-again card has no Resend and a send is refused, also whe
   const s = await shop({ updates: ['the kiln broke, orders ship Monday'] })
   const { c } = say(s, 1, 'Hi, any news on my order?')
   assert.equal(c?.kind, 'ask_again')
-  assert.match(cardChoices(c!)[0].label, /^Resend to Anna/)
+  assert.deepEqual(cardChoices(c!).map((x) => x.label), ['Later', 'Resend to Anna', 'Edit'])
   // STOP inside the cancel window: the resend does not go out.
   const svc = new CardService({ db: s.db, bot: s.bot, windowMs: 40 })
   const before = s.bot.sent.length

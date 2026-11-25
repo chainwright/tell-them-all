@@ -190,22 +190,19 @@ const card = (over: Partial<Card> = {}): Card => ({
 })
 const onCard = (c: Card): State => ({ screen: { name: 'card', cardId: c.id }, cards: [c], shopConnected: true })
 
-test('a tap with no row index never sends: it asks "Send to Anna?" first', () => {
+test('a tap with no row index never sends: the first row is Later, and Send is a row a tap always names', () => {
   const c = card()
   const r = reduce(onCard(c), { type: 'click' })
-  assert.deepEqual(r.effects, [])
-  assert.match(view(r.state).text, /Send to Anna\?/)
-  const yes = reduce(r.state, { type: 'click' })
-  assert.deepEqual(yes.effects, [{ type: 'act', cardId: 1, action: 'send', shown: c.draft }])
-  const no = reduce(r.state, { type: 'double' })
-  assert.deepEqual([no.state.screen.name, no.effects], ['card', []])
-  // A tap that names its row is clear.
-  assert.deepEqual(reduce(onCard(c), { type: 'click', index: 2 }).effects, [{ type: 'act', cardId: 1, action: 'later' }])
+  assert.deepEqual(r.effects, [{ type: 'act', cardId: 1, action: 'later' }])
+  assert.doesNotMatch(view(r.state).text, /Send to Anna\?/, 'no question screen')
+  // A tap that names its row is clear, and sends with no second question.
+  assert.deepEqual(reduce(onCard(c), { type: 'click', index: 1 }).effects, [{ type: 'act', cardId: 1, action: 'send', shown: c.draft }])
+  assert.deepEqual(reduce(onCard(c), { type: 'click', itemName: 'Send to Anna' }).effects, [{ type: 'act', cardId: 1, action: 'send', shown: c.draft }])
 })
 
 test('Send carries the exact draft the glasses showed', () => {
   const c = card()
-  const r = reduce({ ...onCard(c), screen: { name: 'card', cardId: 1, confirm: true } }, { type: 'click' })
+  const r = reduce(onCard(c), { type: 'click', index: 1 })
   assert.deepEqual(r.effects, [{ type: 'act', cardId: 1, action: 'send', shown: c.draft }])
 })
 
@@ -258,21 +255,20 @@ test('fan-out card names every recipient (no "+2"), and Send comes only after ev
   }
   for (const r of f.recipients) assert.ok(texts.some((t) => t.includes(r.text)), `${r.name}'s exact message was shown`)
   v = view(s)
-  assert.equal(v.items?.[0], 'Send to 5')
-  const ask = reduce(s, { type: 'click' })
-  assert.deepEqual(ask.effects, [], 'ambiguous tap asks first')
-  const go = reduce(ask.state, { type: 'click' })
+  assert.deepEqual(v.items, ['Later', 'Send to 5'])
+  const bare = reduce(s, { type: 'click' })
+  assert.deepEqual(bare.effects, [{ type: 'fanout_act', id: 5, action: 'later' }], 'a tap that names no row is Later, never Send')
+  const go = reduce(s, { type: 'click', index: 1 })
   assert.deepEqual(go.effects[0], { type: 'fanout_act', id: 5, action: 'send', shown: sendable(f).map((r) => ({ chatId: r.chatId, text: r.text })) })
-  // Back on the card the update is seen: Send is the first choice now.
+  // Back on the card the update is seen: Send is offered there too.
   const back = reduce(s, { type: 'double' }).state
   assert.equal(back.screen.name, 'fanout')
-  assert.equal(view(back).items?.[0], 'Send to 5')
+  assert.deepEqual(view(back).items, ['Later', 'Send to 5'])
 })
 
 test('after Send the glasses count down; double tap cancels; a stale answer re-shows the fresh card', () => {
   const c = card()
-  const s: State = { ...onCard(c), screen: { name: 'card', cardId: 1, confirm: true } }
-  const sent = reduce(s, { type: 'click' }).state
+  const sent = reduce(onCard(c), { type: 'click', index: 1 }).state
   const sched = reduce(sent, { type: 'acted', cardId: 1, res: { ok: true, message: 'Sending to Anna in 5s', card: { ...c, status: 'scheduled', msLeft: 5000 } }, at: 1000 })
   assert.deepEqual(sched.state.screen, { name: 'countdown', cardId: 1, deadline: 6000 })
   assert.deepEqual(sched.effects, [{ type: 'watch_card', id: 1 }])

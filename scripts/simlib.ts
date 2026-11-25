@@ -316,9 +316,43 @@ export async function speak(base: string, wavPath: string): Promise<{ releasedAt
   return { releasedAt, seconds: pcm.length / 32000 }
 }
 
+/** The last screen line the app logged. */
+export function lastScreen(): string {
+  return [...consoleSeen].reverse().find((e) => e.message.includes('[tta] screen='))?.message ?? ''
+}
+
+/** A long card is split into pages: tap through to the last one, where the actions are. Returns the taps used. */
+export async function toLastPage(tap: () => Promise<void> = () => input('click')): Promise<number> {
+  let taps = 0
+  for (let i = 0; i < 6; i++) {
+    await pollConsole()
+    const p = /pages=(\d+)\/(\d+)/.exec(lastScreen())
+    if (!p || p[1] === p[2]) return taps
+    const m = lastId()
+    await tap()
+    taps++
+    await waitLog('[tta] screen=', 4000, m)
+    await sleep(300)
+  }
+  return taps
+}
+
+/**
+ * Taps row `index` of the list on screen (0 = the first row). The firmware moves the highlight
+ * on `down` without telling the app; the tap then names its row. Row 0 is never Send: where a
+ * row sends, the first row is "Later", so Send is `pickRow(1)`: one swipe down, one tap.
+ */
+export async function pickRow(index: number, step: (a: 'down' | 'click') => Promise<void> = input): Promise<void> {
+  for (let i = 0; i < index; i++) {
+    await step('down')
+    await sleep(300)
+  }
+  await step('click')
+}
+
 /**
  * Taps on the current screen until `until` shows up in the app log: through the pages of a long
- * card (tap = next page) and the "Send to Anna?" question a first-row tap gets. Returns the taps used.
+ * card (tap = next page). Returns the taps used.
  */
 export async function tapThrough(until: RegExp, maxTaps = 6, onTap?: () => void): Promise<number> {
   const start = lastId()

@@ -16,7 +16,7 @@ import { loadCatalogue } from '../server/orders.ts'
 import { inventedNumbers, loadShop } from '../server/answers.ts'
 import { buildShop, loadDay, type DayMessage } from '../server/dayfixture.ts'
 import { FakeTranscriber, WhisperCppTranscriber, type Transcriber } from '../server/voice/transcriber.ts'
-import { cardChoices } from '../app/src/screens.ts'
+import { cardChoices, editChoices } from '../app/src/screens.ts'
 import type { Card, InboxResponse } from '../shared/types.ts'
 
 const fails: string[] = []
@@ -64,40 +64,17 @@ async function backToInbox(after: number): Promise<void> {
   await L.sleep(900) // the list refreshes from the server
 }
 
-/** The last screen line the app logged. */
-function lastScreen(): string {
-  return [...L.consoleSeen].reverse().find((e) => e.message.includes('[tta] screen='))?.message ?? ''
-}
-
 /** A long card is split into pages: tap through to the last one, where the actions are. */
-async function toLastPage(): Promise<void> {
-  for (let i = 0; i < 6; i++) {
-    await L.pollConsole()
-    const p = /pages=(\d+)\/(\d+)/.exec(lastScreen())
-    if (!p || p[1] === p[2]) return
-    const m = L.lastId()
-    await tap('click')
-    await L.waitLog('[tta] screen=', 4000, m)
-    await L.sleep(300)
-  }
-}
+const toLastPage = () => L.toLastPage(() => tap('click'))
 
 /**
- * Picks row `index` of the actions. Row 0 arrives with no index, so for anything that sends,
- * the app asks first ("Send to Anna?"): one more tap. Then the 5 s window, then the result.
+ * Picks row `index` of the actions. A row that sends is never row 0 (row 0 arrives with no index,
+ * and is "Later"), so the tap names its row and nothing asks again. Then the 5 s window, then the result.
  */
 async function approve(index: number, sends: boolean, cardId: number, action: string): Promise<L.ConsoleEntry> {
   const m = L.lastId()
+  if (sends && index === 0) throw new Error(`a row that sends is the first row (${action} on card ${cardId})`)
   await pick(index)
-  if (sends && index === 0) {
-    await L.waitLog(/confirm/, 4000, m)
-    await L.sleep(300)
-    if (!shotKinds.has('confirm')) {
-      shotKinds.add('confirm')
-      await shot('confirm')
-    }
-    await tap('click')
-  }
   if (!sends) return L.waitLog(new RegExp(`action ${action} card=${cardId} ok=`), 8000, m)
   await L.waitLog(new RegExp(`action ${action} card=${cardId} ok=true status=scheduled`), 8000, m)
   if (!shotKinds.has('countdown')) {
@@ -123,13 +100,8 @@ async function openTop(expect: Card): Promise<void> {
   throw new Error(`glasses did not open card ${expect.id}`)
 }
 
-async function pick(index: number): Promise<void> {
-  for (let i = 0; i < index; i++) {
-    await tap('down') // the firmware moves the highlight; no event reaches the app
-    await L.sleep(300)
-  }
-  await tap('click')
-}
+// The firmware moves the highlight on `down`; no event reaches the app.
+const pick = (index: number) => L.pickRow(index, tap)
 
 /** Back one step at a time: card -> Edit -> back -> Privacy (menu) -> back -> card -> back -> list. */
 async function walkBack(c: Card): Promise<void> {
@@ -199,7 +171,7 @@ async function clearCard(c: Card, walk: boolean): Promise<void> {
       await shot('voice-answer-preview')
     }
     await toLastPage()
-    const r = await approve(0, true, c.id, 'send') // Send to ...
+    const r = await approve(editChoices(c).findIndex((x) => x.choice === 'send'), true, c.id, 'send') // Send to ...
     const out = sentTo(c.chatId).at(-1)
     check(`${c.customer}: answered by voice, sent exactly what the glasses showed`, /done/.test(r.message) && out?.text === transcript && sentTo(c.chatId).length === before + 1, `"${transcript}"`)
     done.push({ customer: c.customer, kind, action: 'voice', ms: Date.now() - t0, sent: out?.text })
@@ -322,9 +294,7 @@ try {
   }
   await shot('fanout-summary')
   m = L.lastId()
-  await tap('click') // "Send to 5" (first row: the app asks first)
-  await L.waitLog(/confirm/, 4000, m)
-  await tap('click')
+  await pick(1) // row 1 is "Later"; "Send to 5" is row 2: one swipe, one tap, no question
   await L.waitLog(/fanout send id=\d+ ok=true/, 5000, m)
   await L.waitLog(new RegExp(`fanout ${fanoutId} sent sent=5`), 15000, m)
   await L.sleep(700)

@@ -90,7 +90,7 @@ test('"paid" is what the customer says: the order is unpaid until the seller con
   assert.equal(c.paid, true, 'the card knows she said paid')
   const v = view({ screen: { name: 'card', cardId: c.id }, cards: [c], shopConnected: true })
   assert.match(v.text, /Jonas says: paid - check your bank/)
-  assert.deepEqual(cardChoices(c).map((x) => x.label), ['Add order, paid · tell Jonas', 'Add, not paid yet · tell Jonas', 'Later'])
+  assert.deepEqual(cardChoices(c).map((x) => x.label), ['Later', 'Add order, paid · tell Jonas', 'Add, not paid yet · tell Jonas'])
   await s.cards.act(c.id, { action: 'add_order', clientActionId: 'p1', shown: c.draft, paid: false })
   const row = s.db.prepare(`SELECT paid FROM orders WHERE chat_id = 2`).get() as { paid: number }
   assert.equal(row.paid, 0, 'not paid until she checked')
@@ -108,9 +108,10 @@ test('"paid" is what the customer says: the order is unpaid until the seller con
 test('glasses: the paid choice goes with the add-order action', () => {
   const c = { id: 9, kind: 'add_order' as const, chatId: 2, customer: 'Jonas', quote: 'paid', draft: 'Thanks Jonas!', channel: 'chat' as const, channelNote: 'your chat', status: 'pending' as const, createdAt: 0, item: 'green vase', paid: true }
   const s: State = { screen: { name: 'card', cardId: 9 }, cards: [c], shopConnected: true }
-  assert.deepEqual(reduce(s, { type: 'click', index: 1 }).effects, [{ type: 'act', cardId: 9, action: 'add_order', shown: 'Thanks Jonas!', paid: false }])
-  const ask = reduce(s, { type: 'click' })
-  assert.deepEqual(reduce(ask.state, { type: 'click' }).effects, [{ type: 'act', cardId: 9, action: 'add_order', shown: 'Thanks Jonas!', paid: true }])
+  // Row 1 is Later; "paid" (what she says after checking) is row 2, "not paid yet" row 3.
+  assert.deepEqual(reduce(s, { type: 'click', index: 2 }).effects, [{ type: 'act', cardId: 9, action: 'add_order', shown: 'Thanks Jonas!', paid: false }])
+  assert.deepEqual(reduce(s, { type: 'click', index: 1 }).effects, [{ type: 'act', cardId: 9, action: 'add_order', shown: 'Thanks Jonas!', paid: true }])
+  assert.deepEqual(reduce(s, { type: 'click' }).effects, [{ type: 'act', cardId: 9, action: 'later' }], 'a tap that names no row adds nothing')
 })
 
 test('shipped but not reached: never silently counted as told, a "tell from your phone" card is waiting', async () => {

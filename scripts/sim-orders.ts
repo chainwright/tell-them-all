@@ -1,5 +1,5 @@
 // Orders check in the simulator: the week of fixture chats -> add-order card on the glasses
-// -> one tap adds the order and sends the confirmation (fake Bot API). Exit 0 = green.
+// -> swipe to "Add order", one tap: the order is added and the confirmation sent (fake Bot API). Exit 0 = green.
 import * as L from './simlib.ts'
 import { loadCatalogue, makeOrderDetector } from '../server/orders.ts'
 
@@ -22,9 +22,13 @@ try {
   await L.waitLog('screen=card', 5000, m)
   await L.sleep(700)
   L.savePng(await L.screenshot(), 'docs/probes/day2-02-add-order-card.png')
-  // Long confirmation: tap through its pages, answer "Add the order and tell Anna?", then the 5 s window.
+  // Long confirmation: tap through its pages; on the last one row 1 is "Later", row 2 adds the order
+  // (Anna says she paid, so row 2 is "Add order, paid · tell Anna"). Then the 5 s window.
   m = L.lastId()
-  await L.tapThrough(/action add_order card=\d+ ok=true status=scheduled/)
+  await L.toLastPage()
+  await L.sleep(400)
+  await L.pickRow(1)
+  await L.waitLog(/action add_order card=\d+ ok=true status=scheduled/, 8000, m)
   await L.waitLog(/card \d+ done result=/, 9000, m)
   await L.sleep(700)
   L.savePng(await L.screenshot(), 'docs/probes/day2-03-order-added.png')

@@ -50,7 +50,6 @@ function loadState(): State {
       if (s.screen.name === 'edit') s.screen = { ...s.screen, listening: false, thinking: false }
       if (s.screen.name === 'say') s.screen = { name: 'inbox' }
       if (s.screen.name === 'result') s.screen = { name: 'inbox' }
-      if (s.screen.name === 'card' || s.screen.name === 'fanout' || s.screen.name === 'preview') s.screen = { ...s.screen, confirm: false }
       if (s.screen.name === 'setup') s.screen = { name: 'setup', reason: 'connecting' }
       return s
     }
@@ -164,7 +163,6 @@ async function draw(): Promise<void> {
     'id' in sc ? `fanout=${sc.id} status=${fo?.status ?? '?'}` : '',
     sc.name === 'preview' ? `idx=${sc.index}` : '',
     'page' in sc && sc.page ? `page=${sc.page}` : '',
-    'confirm' in sc && sc.confirm ? 'confirm' : '',
     v.pages ? `pages=${v.pages.at + 1}/${v.pages.of}` : '',
   ].filter(Boolean)
   log(`screen=${sc.name}${extra.length ? ` ${extra.join(' ')}` : ''}`)
