@@ -77,7 +77,7 @@ test('a card says plainly who sends it', () => {
 test('fan-out card: heard, what it means, every name, who is told how, in words', () => {
   const s: State = { screen: { name: 'fanout', id: 5 }, cards: [], shopConnected: true, fanouts: [batch] }
   const t = allText(s)
-  assert.match(t, /^Heard: "batch shipped\."/)
+  assert.match(t, /^Nothing sent yet\. Heard: "batch shipped\."/)
   assert.match(t, /Shipped today: 5 paid orders/)
   assert.match(t.replace(/\n/g, ' '), /To: Anna, Олена, Tom, Sara/)
   assert.match(t.replace(/\n/g, ' '), /Not sent: Lena - you tell from your phone/)
@@ -96,4 +96,23 @@ test('preview: "leave out" instead of "remove", the channel in words', () => {
   const t = view(s).text
   assert.match(t, /^3\/5 · Tom · from your shop bot/)
   assert.match(t, /tap = leave Tom out/)
+})
+
+// Round 2 cold test: the fan-out card got 3/5. "They receive … the text is NOT shown", "no word
+// 'not sent yet'", "Tracking for 1 of 5" opaque, "big empty band in the middle".
+test('fan-out card, cold: nothing sent yet, one message as they get it, tracking in plain words, no band', () => {
+  const f: Fanout = { ...batch, tracking: 'Tracking number: Tom only · 4 go without one' }
+  const s: State = { screen: { name: 'fanout', id: 5 }, cards: [], shopConnected: true, fanouts: [f] }
+  const v = view(s)
+  const lines = v.text.split('\n')
+  assert.equal(lines[0], 'Nothing sent yet. Heard: "batch shipped."')
+  assert.equal(lines[1], 'Shipped today: 5 paid orders')
+  assert.ok(lines.includes('e.g. "Hi Anna, your blue mug shipped today!"'), v.text)
+  assert.ok(lines.includes('Tracking number: Tom only · 4 go without one'), v.text)
+  assert.doesNotMatch(v.text, /Tracking for \d+ of \d+/)
+  assert.equal(v.listUnderText, true, 'the list sits right under the text: no empty band in the middle')
+  assert.deepEqual(v.items, ['See all 5 messages', 'Later'])
+  assert.equal(v.pages, undefined, 'five people fit one page')
+  // The same on the summary after the preview.
+  assert.equal(view({ ...s, screen: { name: 'preview', id: 5, index: 5 } }).listUnderText, true)
 })

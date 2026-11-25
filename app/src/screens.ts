@@ -236,9 +236,10 @@ function listView(lines: Ln[], items: string[], menu: MenuItem[] = [], extra: Pa
  * Lines that must all be seen before the items can be picked. If they fit above the list, one
  * page; otherwise text pages (tap or swipe = next) and the items on the last page.
  */
-function paged(lines: Ln[], items: string[], page: number, title: string, menu: MenuItem[] = []): View {
+function paged(lines: Ln[], items: string[], page: number, title: string, menu: MenuItem[] = [], listUnderText = false): View {
   const cap = linesAbove(items.length)
-  if (lines.length <= cap) return listView(lines, items, menu)
+  // `listUnderText`: the list sits right under a short text, so no empty band opens between them.
+  if (lines.length <= cap) return listView(lines, items, menu, listUnderText ? { listUnderText } : {})
   const body = TEXT_PAGE_LINES - 1
   const pages: Ln[][] = []
   let rest = lines
@@ -253,7 +254,7 @@ function paged(lines: Ln[], items: string[], page: number, title: string, menu: 
     const footer = L(`${at + 1}/${of} · tap or swipe = more · double tap = back`, DIM)
     return { ...textView([...pages[at], footer], menu), pages: { at, of } }
   }
-  return listView([L(cut(`${title} · ${of}/${of}`, LINE), DIM), ...rest], items, menu, { pages: { at, of } })
+  return listView([L(cut(`${title} · ${of}/${of}`, LINE), DIM), ...rest], items, menu, { pages: { at, of }, ...(listUnderText ? { listUnderText } : {}) })
 }
 
 // ---- cards ----
@@ -871,17 +872,25 @@ export function view(state: State, now = Date.now()): View {
       const phone = f.recipients.filter((r) => r.channel === 'phone' && !r.skip)
       const live = sendable(f)
       const plus = f.arithmetic.includes('+') || f.arithmetic.includes('·')
-      const lines: Ln[] = [
+      // One message as a customer gets it, so the card says what "an update" is. An example only:
+      // every message is shown in full, one per page, before Send can be picked.
+      const eg = (live[0] ?? f.recipients[0])?.text
+      const build = (example: boolean): Ln[] => [
         ...(s.note ? [L(cut(s.note, LINE), BRIGHT)] : []),
-        L(cut(`Heard: "${f.heard}"`, LINE), DIM),
+        L(cut(`Nothing sent yet. Heard: "${f.heard}"`, LINE), MID),
         ...wrapped(plus ? `${f.headline} · ${f.arithmetic}` : f.headline, BRIGHT),
         ...(live.length ? wrapped(`To: ${nameList(live)}`, MID) : [L('Nobody here can be messaged from the glasses.', MID)]),
         // The reason is on that person's preview page; here one line.
         ...(phone.length ? wrapped(`Not sent: ${nameList(phone)} - you tell from your phone`, MID) : []),
-        ...(f.tracking ? wrapped(f.tracking, MID) : []),
+        ...(example && eg ? [L(cut(`e.g. "${eg}"`, LINE), BRIGHT)] : []),
+        ...(f.tracking ? [L(cut(f.tracking, LINE), DIM)] : []),
       ]
       const items = fanoutChoices(f, isSeen(state, f)).map((c) => c.label)
-      return paged(lines, items, s.page ?? 0, 'Update')
+      // The example is there when the card still fits one screen with it; the names, who is not
+      // sent and the tracking line are never given up for it.
+      const withExample = build(true)
+      const lines = withExample.length <= linesAbove(items.length) ? withExample : build(false)
+      return paged(lines, items, s.page ?? 0, 'Update', [], true)
     }
     case 'preview': {
       const f = findFanout(state, s.id)
@@ -897,7 +906,7 @@ export function view(state: State, now = Date.now()): View {
           ...(phone.length ? wrapped(`Not sent: ${nameList(phone)} - tell from your phone`, MID) : []),
           ...(left.length ? wrapped(`Left out: ${nameList(left)}`, MID) : []),
         ]
-        return listView(lines.slice(0, linesAbove(summaryChoices(f).length)), summaryChoices(f).map((c) => c.label))
+        return listView(lines.slice(0, linesAbove(summaryChoices(f).length)), summaryChoices(f).map((c) => c.label), [], { listUnderText: true })
       }
       const r = f.recipients[s.index]
       const status =

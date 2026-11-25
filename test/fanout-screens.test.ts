@@ -56,7 +56,7 @@ test('heard a fact -> the fan-out card: what was heard, what it means, every nam
   assert.deepEqual(r.state.screen, { name: 'fanout', id: 5 })
   const v = view(r.state)
   const lines = v.text.split('\n')
-  assert.equal(lines[0], 'Heard: "batch shipped."')
+  assert.equal(lines[0], 'Nothing sent yet. Heard: "batch shipped."')
   assert.equal(lines[1], 'Shipped today: 9 paid orders')
   for (const n of ['Anna', 'Jonas', 'Priya', 'Sara', 'Tom', 'Marta', 'Олег', 'Марія', 'Lena']) assert.ok(v.text.includes(n), `${n} named`)
   assert.doesNotMatch(v.text, /\+\d/, 'no hidden names')

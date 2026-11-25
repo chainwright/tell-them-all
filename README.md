@@ -56,13 +56,15 @@ The seller's own Telegram chats are the order list. There is no order form and n
 Hold the touchpad on the list and say the update, or tap the last row (`Say an update to everyone`), speak, and tap again. The glasses show who gets what:
 
 ```
-Heard: "batch shipped."
+Nothing sent yet. Heard: "batch shipped."
 Shipped today: 9 paid orders
 To: Anna, Jonas, Priya, Sara, Tom, Marta, Олег, Марія
 Not sent: Lena - you tell from your phone
-Tracking for 1 of 9
+Tracking number: Priya only · 8 go without one
 > See all 9 messages   Later
 ```
+
+The card says first that nothing has gone out. With fewer names it also shows one message as the customer gets it (`e.g. "Hi Anna, your speckled bowl shipped today!"`); the example is left out when the card would not fit one screen with it, never a name. The action list sits right under the text.
 
 - **Facts** (`server/facts.ts`, fixed rules, no LLM): shipped, delay ("the kiln broke, orders ship Monday": the day, and the reason only if she said it), sold out, back in stock ("4 left" = the first 4 who asked), pickup closed. Names narrow the list ("Anna and Jonas shipped", "everything shipped except Lena"). Names are matched against the order list, and Cyrillic names said in Latin also match ("Oleg" = Олег). **A name never widens the list**: a first name two customers share is shown on the card for both, left out (`2 customers called Anna - tap if this one`), and the seller puts back the right one in the preview. **An item narrows the list the same way**: "the blue mugs shipped" goes only to the paid blue mug orders (`Shipped today: 2 paid blue mug orders · other items not included: 7`) and marks only those orders shipped; "everything shipped except the blue mug" leaves them out and open. **What it cannot match, it refuses**: "the red plates shipped", "except the teapot", "everyone in Germany", a name that is not a customer. No update is made, and the glasses say which words: `I can't tell who "red plates" means … Nobody was picked.` **A correction or a "not" is never turned into an update**: "orders ship Tuesday, not Monday" used to draft Monday; now "not", "I said…", "actually", "didn't ship" or two different days refuse with `That sounds like a correction or a "not", and I won't guess which part is true. Nothing was drafted.` (an exclusion like "but not Lena" and a reason after "because" are not corrections). The app does not edit or correct a message that already went out: she does that from her phone. A phrase that is no update at all makes no card either: `Heard "…". Not an update I know.`
 - **Who** (`server/fanout.ts`): shipped = open paid orders (unpaid ones are named as left out). Delay = open orders plus people who asked "where is my order" in the last 14 days, shown as `7 bought + 1 asked = 8`. Sold out / back = people who asked about that item and have no order for it.
@@ -75,7 +77,7 @@ Tracking for 1 of 9
 
 - Paste the courier's list on the phone page, or send it to your own shop bot in Telegram (forwarding works too): one line per parcel, `Tom RR123456785UA`, `Олена — ТТН 20450012345678`, `@anna_k LV987654321UA`.
 - Each line is matched to a customer with an open order by first name (Latin or Cyrillic) or @username. A name two customers share is not guessed: the answer says `Anna: 2 customers have this name - write their @username`. Unknown names and lines without a number are said back too. The shop bot answers with what it added.
-- The "shipped" message then ends with that customer's own number (`Tracking: …` / `Трек-номер: …`); open drafts are written again when numbers come in, and the card says `Tracking for 4 of 5 · none yet: Lena`.
+- The "shipped" message then ends with that customer's own number (`Tracking: …` / `Трек-номер: …`); open drafts are written again when numbers come in, and the card says it in one plain line: `No tracking numbers yet · add them on your phone`, `Tracking number: Tom only · 4 go without one`, `No tracking number yet: Lena · 4 have one`, or `Tracking number in every message`.
 - Routes: `POST /api/tracking {"text": "…"}` (phone page); the seller's own messages to the shop bot (`server/tracking.ts`).
 
 ### Every day: the questions that come in between ship days
@@ -116,7 +118,7 @@ You send from your Telegram: "Hi Jonas, yes, the blue mug is in stock - 2 left. 
 - **Afternoon, 8 messages**: three "any news?" / "has mine shipped??" become ask-again cards with Resend. There is one new order (not paid yet), a price that is missing from her list (she answers by voice), and a sold-out answer in Ukrainian. "Спасибо!" and STOP make no card. The question she put off in the morning now says `Your update at … answered it`, and she taps Done.
 - **End**: `Nothing waiting`. On the first card the script also walks back one step at a time: Edit, double tap back to the card, the OS menu to Privacy, double tap back to that same card, double tap to the list.
 
-Every sent text is checked against the card it came from. Send sends the card's own draft, as shown. A voice answer sends exactly the text the glasses showed: whisper heard "The espresso cup is €15." and that is what went out. No draft has a number that is not in her facts. Result of our run on 25 Nov 2026 with this flow (`docs/probes/day4-day.json`, M4 Mac mini, fake Telegram, whisper.cpp with `auto` language): 18 messages, 16 cards cleared, 19 messages sent (including the 5 updates), 75 simulator inputs for the whole day (moving the highlight and the back-walk included; it was 74 with the "Send to …?" screen, so the count did not go down: one tap became one swipe), 200 s of wall time. An answer from her list took 5.7-5.8 s from opening the card to sent, 5 s of it the cancel window. Adding an order took 6.1-6.3 s. Voice answers took 11.6-13.7 s each, from picking "Answer by voice" to sent: the recorded phrase played in real time (2.2-4.3 s, the length of the three WAV files), speech-to-text, and the 5 s window.
+Every sent text is checked against the card it came from. Send sends the card's own draft, as shown. A voice answer sends exactly the text the glasses showed: whisper heard "The espresso cup is €15." and that is what went out. No draft has a number that is not in her facts. Result of our run on 25 Nov 2026 with this flow (`docs/probes/day4-day.json`, M4 Mac mini, fake Telegram, whisper.cpp with `auto` language): 18 messages, 16 cards cleared, 19 messages sent (including the 5 updates), 75 simulator inputs for the whole day (moving the highlight and the back-walk included; it was 74 with the "Send to …?" screen, so the count did not go down: one tap became one swipe), 200 s of wall time. An answer from her list took 5.7-5.8 s from opening the card to sent, 5 s of it the cancel window. Adding an order took 6.1-6.3 s. Voice answers took 11.4-13.8 s each, from picking "Answer by voice" to sent: the recorded phrase played in real time (2.2-4.3 s, the length of the three WAV files), speech-to-text, and the 5 s window.
 
 | Morning list | Answer from her list | Not in her list | Voice answer, exact text | Asks again | Answered by the update |
 |---|---|---|---|---|---|
@@ -269,10 +271,10 @@ The relay adds the pairing key, which on a phone the seller types into the phone
 
 | Step | Re-run at cf64569 | This flow |
 |---|---|---|
-| Speech-to-text, "batch shipped." (0.7 s of audio), whisper.cpp small q5_1, CPU, language `auto` | 1.66-1.69 s | 1.79 s |
-| Release of the touchpad -> fan-out card on the glasses | 1.68-1.83 s | 1.83-1.84 s |
-| Send tap -> all 8 sent | 5.05 s | 5.06 s (5.00 s cancel window + 0.005 s for 8 sends) |
-| Phrase end -> all 8 sent, with no time spent looking at the card | 6.9 s | 6.9 s |
+| Speech-to-text, "batch shipped." (0.7 s of audio), whisper.cpp small q5_1, CPU, language `auto` | 1.66-1.69 s | 1.74-1.81 s |
+| Release of the touchpad -> fan-out card on the glasses | 1.68-1.83 s | 1.83-1.98 s |
+| Send tap -> all 8 sent | 5.05 s | 5.05 s (5.00 s cancel window + 0.008 s for 8 sends) |
+| Phrase end -> all 8 sent, with no time spent looking at the card | 6.9 s | 7.0 s |
 
 Not in these numbers: the swipes through all 9 messages and the swipe down to `Send to 8` (about 11 more inputs; how long a person takes to read 9 messages was not timed). Conditions: fake Bot API, the voice is a macOS `say` WAV fed to the server route, simulator, M4. The other fixture phrases take 0.9-1.2 s each in whisper with `en` (`npm test`, `test/stt.test.ts`). The send time is the fake Bot API, which answers at once. Real Telegram adds one HTTPS round trip per customer, because the sends are sequential. The phone baseline (washing hands and writing 9 chats) is not measured yet.
 

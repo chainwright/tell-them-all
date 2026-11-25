@@ -381,8 +381,16 @@ export class FanoutService {
       const has = this.db.prepare(`SELECT 1 FROM orders WHERE chat_id = ? AND status = 'open' AND tracking IS NOT NULL`)
       const bought = recipients.filter((r) => r.why === 'bought')
       const missing = bought.filter((r) => !has.get(r.chatId))
-      const names = missing.length && missing.length <= 3 ? ` · none yet: ${missing.map((r) => r.name).join(', ')}` : ''
-      f.tracking = `Tracking for ${bought.length - missing.length} of ${bought.length}${names}`
+      const withNo = bought.filter((r) => has.get(r.chatId))
+      const names = (rs: FanoutRecipient[]) => rs.map((r) => r.name).join(', ')
+      // Plain words, one line: who goes without a number, by name when it is a few.
+      f.tracking =
+        bought.length === 0 ? undefined
+        : missing.length === 0 ? 'Tracking number in every message'
+        : withNo.length === 0 ? 'No tracking numbers yet · add them on your phone'
+        : missing.length <= 3 ? `No tracking number yet: ${names(missing)} · ${withNo.length} ${withNo.length === 1 ? 'has' : 'have'} one`
+        : withNo.length <= 3 ? `Tracking number: ${names(withNo)} only · ${missing.length} go without one`
+        : `${withNo.length} have a tracking number · ${missing.length} go without one`
     }
     if (row.status === 'scheduled' && row.send_at) f.msLeft = Math.max(0, row.send_at - this.now())
     if (row.status === 'sent' && row.accepted_at && row.finished_at) f.sendMs = row.finished_at - row.accepted_at

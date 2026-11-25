@@ -65,9 +65,14 @@ test('"shipped" carries each customer\'s own number, also when it was added afte
   assert.match(by[3], /Tracking: RR123456785UA/)
   assert.match(by[2], /20450012345678/)
   assert.doesNotMatch(by[1], /Tracking/)
-  assert.equal(fresh.tracking, 'Tracking for 2 of 4 · none yet: Anna, Anna')
+  // In plain words (round 2: "Tracking for 1 of 5" read as a riddle): who goes without a number, by name.
+  assert.equal(out.tracking, 'No tracking numbers yet · add them on your phone')
+  assert.equal(fresh.tracking, 'No tracking number yet: Anna, Anna · 2 have one')
   const v = view({ screen: { name: 'fanout', id: out.id }, cards: [], shopConnected: true, fanouts: [fresh] } as State)
-  assert.match(v.text, /Tracking for 2 of 4/)
+  assert.match(v.text, /No tracking number yet: Anna, Anna · 2 have one/)
+  attachTracking(s.db, '@anna_k LV987654321UA', f)
+  s.db.prepare(`UPDATE orders SET tracking = 'X1' WHERE tracking IS NULL`).run()
+  assert.equal(f.get(out.id)!.tracking, 'Tracking number in every message')
 })
 
 test('the seller sends the numbers to her shop bot: they are attached and the bot says what it did', async () => {

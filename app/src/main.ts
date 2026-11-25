@@ -83,7 +83,11 @@ function containersFor(v: View): { textObject: TextContainerProperty[]; listObje
   const rows = hasList ? Math.min(v.items!.length, MAX_ROWS) : 0
   const listH = hasList ? rows * ROW_PX + 12 : 0
   const textLines = v.blocks.reduce((n, b) => n + b.lines, 0)
-  const textArea = hasList && v.listUnderText ? Math.min(H - listH, textLines * LINE_PX + 2 * PAD) : H - listH
+  // Under a short text the list follows right after it. Every block after the first is 2 px taller
+  // than its lines (see below), so that slack is part of the text's height: without it the list
+  // would start on top of the last line.
+  const textH = textLines * LINE_PX + 2 * PAD + 2 * Math.max(0, v.blocks.length - 1)
+  const textArea = hasList && v.listUnderText ? Math.min(H - listH, textH) : H - listH
   const textObject: TextContainerProperty[] = []
   let y = 0
   v.blocks.forEach((b, i) => {
