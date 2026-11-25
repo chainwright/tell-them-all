@@ -25,6 +25,17 @@ export interface TgMessage {
   text?: string
   caption?: string
   business_connection_id?: string
+  // Messages with no text. We only read that they are there (never the file): the seller is told to look on her phone.
+  voice?: object
+  video_note?: object
+  photo?: object[]
+  sticker?: object
+  video?: object
+  animation?: object
+  audio?: object
+  document?: object
+  location?: object
+  contact?: object
 }
 
 export interface TgBusinessBotRights {

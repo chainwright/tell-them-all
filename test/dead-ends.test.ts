@@ -198,3 +198,51 @@ test('HTTP: a refused update comes back as words for the glasses, with no fan-ou
     server.close()
   }
 })
+
+// ---- P0-7c: a voice note, photo or sticker with no text is a card, never dropped ----
+
+import { customerMessage, OWNER_ID, BC_ID } from '../server/dayfixture.ts'
+import { cardChoices, inboxLabel, view, type State } from '../app/src/screens.ts'
+import type { TgMessage } from '../server/telegram/types.ts'
+
+function media(s: Shop, chat: number, name: string, extra: Partial<TgMessage>) {
+  const u = customerMessage(chat, name, '', Math.floor(Date.now() / 1000))
+  const m = { ...u.business_message!, ...extra }
+  delete m.text
+  const r = handleUpdate(s.db, { ...u, business_message: m }, s.ingest)
+  return { r, c: r.cardId ? getCard(s.db, r.cardId) : undefined }
+}
+
+test('a voice note with no text makes a card "Anna sent a voice note - open your phone", and she is counted as waiting', async () => {
+  const s = await shop()
+  const { r, c } = media(s, 1, 'Anna', { voice: { file_id: 'v1', duration: 12 } })
+  assert.equal(r.intent, 'media')
+  assert.ok(c, 'a card, not silence')
+  assert.equal(c!.kind, 'media')
+  const state: State = { screen: { name: 'inbox' }, cards: listInbox(s.db), shopConnected: true }
+  assert.match(view(state).text, /^1 customer waiting/)
+  assert.equal(inboxLabel(c!), 'On your phone · Anna: sent a voice note')
+  const open: State = { ...state, screen: { name: 'card', cardId: c!.id } }
+  assert.match(view(open).text.replace(/\n/g, ' '), /Anna sent a voice note\. It can't be shown on the glasses - open your phone\./)
+  assert.deepEqual(cardChoices(c!).map((x) => x.label), ['Done, answered from phone', 'Later'])
+  // Nothing can be sent from this card: there is no text to approve.
+  const res = await actOnCard(s.db, s.bot, c!.id, { action: 'send', clientActionId: 'm-send', shown: c!.draft })
+  assert.equal(res.ok, false)
+})
+
+test('photo, sticker, video without a caption: each is named; a photo with a caption is read as text; her own reply closes the card', async () => {
+  const s = await shop()
+  assert.equal(media(s, 2, 'Jonas', { photo: [{ file_id: 'p1' }] }).c?.quote, 'a photo')
+  const again = media(s, 2, 'Jonas', { sticker: { file_id: 's1' } })
+  assert.equal(listInbox(s.db).filter((c) => c.chatId === 2).length, 1, 'one card per chat')
+  assert.equal(again.c?.quote, '2 messages without text (the last: a sticker)')
+  assert.equal(media(s, 5, 'Priya', { video_note: { file_id: 'n1' } }).c?.quote, 'a video note')
+  // A caption is text: the normal path.
+  const u = customerMessage(6, 'Tom', '', Math.floor(Date.now() / 1000))
+  const withCaption = { ...u.business_message!, photo: [{ file_id: 'p2' }], caption: 'Is the green vase still available?' }
+  delete withCaption.text
+  assert.equal(handleUpdate(s.db, { ...u, business_message: withCaption }, s.ingest).intent, 'answer:stock')
+  // She answered Jonas from her phone: the card closes.
+  handleUpdate(s.db, { update_id: 1, business_message: { ...customerMessage(2, 'Jonas', 'Got your photo, thanks!', Math.floor(Date.now() / 1000)).business_message!, from: { id: OWNER_ID, first_name: 'Olena' }, business_connection_id: BC_ID } })
+  assert.equal(listInbox(s.db).filter((c) => c.chatId === 2).length, 0)
+})

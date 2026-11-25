@@ -9,8 +9,9 @@ export type Channel = 'chat' | 'bot' | 'phone'
  * answer: a question answered from the seller's own list · ask_again: asked again after an update
  * exception: not in the list (or a fact is missing): the seller answers by voice
  * paid: a customer says they paid for an order on the list; only the seller marks it paid
+ * media: a message with no text (voice note, photo, sticker): it can't be shown on the glasses, she opens her phone
  */
-export type CardKind = 'reply' | 'add_order' | 'remind' | 'answer' | 'ask_again' | 'exception' | 'paid'
+export type CardKind = 'reply' | 'add_order' | 'remind' | 'answer' | 'ask_again' | 'exception' | 'paid' | 'media'
 
 /** What a customer's question is about. */
 export type Topic = 'stock' | 'shipping' | 'status' | 'price' | 'other'

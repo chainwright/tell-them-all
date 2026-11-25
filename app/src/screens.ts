@@ -269,6 +269,8 @@ const label = (s: string) => cutBytes(cut(s, 40))
 export function cardChoices(card: Card): Array<{ label: string; choice: CardChoice }> {
   const who = card.customer
   if (card.status === 'unknown') return [{ label: 'Done, it went out', choice: 'done' }, { label: 'Later', choice: 'later' }]
+  // A voice note or photo: nothing to approve here, she answers on her phone.
+  if (card.kind === 'media') return [{ label: 'Done, answered from phone', choice: 'done' }, { label: 'Later', choice: 'later' }]
   if (card.channel === 'phone') {
     // Can't message them from here, but the order can still go on the list, and she can
     // mark it done once she told them from her phone.
@@ -324,6 +326,7 @@ const KIND_PREFIX: Record<Card['kind'], string> = {
   remind: 'Tell from phone · ',
   add_order: 'New order · ',
   paid: 'Says paid · ',
+  media: 'On your phone · ',
 }
 const STATUS_PREFIX: Partial<Record<Card['status'], string>> = {
   later: 'Later · ',
@@ -339,6 +342,7 @@ export function inboxLabel(card: Card): string {
     card.kind === 'add_order' ? `${card.item ?? ''}${card.paid ? ', says paid' : ''}`
     : card.kind === 'paid' ? `${card.item ?? ''} - check your bank`
     : card.kind === 'remind' ? card.draft
+    : card.kind === 'media' ? `sent ${card.quote}`
     : card.quote
   return cutBytes(cut(`${prefix}${card.customer}: ${what}`, LINE))
 }
@@ -782,6 +786,9 @@ function cardLines(card: Card, now: number): Ln[] {
       : wrapped(`${replyHead(card)} "${draft}"`, BRIGHT)
   if (card.status === 'unknown') {
     return [L(cut(`${card.customer}: "${card.quote}"`, LINE), DIM), ...wrapped(card.result ?? `Not sure it reached ${card.customer} - check the chat`, BRIGHT), L('Look in the chat on your phone.', MID)]
+  }
+  if (card.kind === 'media') {
+    return [...wrapped(`${card.customer} sent ${card.quote}.`, BRIGHT), ...wrapped("It can't be shown on the glasses - open your phone.", MID)]
   }
   if (card.kind === 'ask_again') {
     const t = when(card.toldAt, now)

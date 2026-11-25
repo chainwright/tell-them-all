@@ -30,7 +30,7 @@ export interface IngestResult {
   cardId?: number
   /** A message the shop bot sends back (to the seller, after she sent tracking numbers). */
   reply?: { chatId: number; text: string }
-  /** What the message was taken for: 'order', 'reserve', 'ack', 'stop', or `${cardKind}:${topic}` ("answer:stock"). */
+  /** What the message was taken for: 'order', 'reserve', 'media', 'ack', 'stop', or `${cardKind}:${topic}` ("answer:stock"). */
   intent?: string
 }
 
@@ -45,6 +45,21 @@ export function isStop(text: string): boolean {
 
 export function messageText(m: TgMessage): string {
   return (m.text ?? m.caption ?? '').trim()
+}
+
+/** What a message with no text is, in the seller's words ("a voice note"). */
+export function mediaKind(m: TgMessage): string {
+  if (m.voice) return 'a voice note'
+  if (m.video_note) return 'a video note'
+  if (m.photo) return 'a photo'
+  if (m.sticker) return 'a sticker'
+  if (m.animation) return 'a GIF'
+  if (m.video) return 'a video'
+  if (m.audio) return 'an audio file'
+  if (m.document) return 'a file'
+  if (m.location) return 'a location'
+  if (m.contact) return 'a contact'
+  return 'a message without text'
 }
 
 // "Sure!", "ok", "yes please", "так", "да": a yes to a question we asked. A "no" anywhere is not a yes.
@@ -169,7 +184,7 @@ function ingestBusinessMessage(db: Db, m: TgMessage, opts: IngestOptions): Inges
   if (fromOwner) {
     db.prepare(`UPDATE chats SET last_out_at = ? WHERE chat_id = ?`).run(m.date, chatId)
     db.prepare(
-      `UPDATE cards SET status = 'done', updated_at = ? WHERE chat_id = ? AND (kind IN ${QUESTION_KINDS} OR kind = 'remind') AND status IN ('pending','later','failed','scheduled','unknown')`,
+      `UPDATE cards SET status = 'done', updated_at = ? WHERE chat_id = ? AND (kind IN ${QUESTION_KINDS} OR kind IN ('remind','media')) AND status IN ('pending','later','failed','scheduled','unknown')`,
     ).run(now, chatId)
     return { kind: 'outgoing' }
   }
@@ -180,7 +195,9 @@ function ingestBusinessMessage(db: Db, m: TgMessage, opts: IngestOptions): Inges
     db.prepare(`INSERT OR IGNORE INTO optouts (chat_id, at) VALUES (?, ?)`).run(chatId, now)
     return { kind: 'stop', intent: 'stop' }
   }
-  if (!text) return { kind: 'incoming' }
+  // A voice note, photo or sticker with no text can't be read here, but the customer is waiting
+  // all the same: one card per chat says what came and sends the seller to her phone.
+  if (!text) return { kind: 'incoming', cardId: upsertMediaCard(db, chatId, messageRowId, mediaKind(m), now), intent: 'media' }
 
   const recent = (
     db
@@ -243,6 +260,21 @@ function ingestBusinessMessage(db: Db, m: TgMessage, opts: IngestOptions): Inges
     .prepare(`INSERT INTO cards (kind, chat_id, message_id, quote, draft, created_at, updated_at) VALUES ('reply', ?, ?, ?, ?, ?, ?)`)
     .run(chatId, messageRowId, text, draft, now, now)
   return { kind: 'incoming', cardId: Number(r.lastInsertRowid) }
+}
+
+function upsertMediaCard(db: Db, chatId: number, messageRowId: number, what: string, now: number): number {
+  const open = db
+    .prepare(`SELECT id, quote FROM cards WHERE chat_id = ? AND kind = 'media' AND status IN ('pending','later') ORDER BY id DESC LIMIT 1`)
+    .get(chatId) as { id: number; quote: string } | undefined
+  if (open) {
+    const n = Number(/^(\d+) messages/.exec(open.quote)?.[1] ?? 1) + 1
+    db.prepare(`UPDATE cards SET quote = ?, message_id = ?, status = 'pending', updated_at = ? WHERE id = ?`).run(`${n} messages without text (the last: ${what})`, messageRowId, now, open.id)
+    return open.id
+  }
+  const r = db
+    .prepare(`INSERT INTO cards (kind, chat_id, message_id, quote, draft, created_at, updated_at) VALUES ('media', ?, ?, ?, '', ?, ?)`)
+    .run(chatId, messageRowId, what, now, now)
+  return Number(r.lastInsertRowid)
 }
 
 function upsertQuestionCard(db: Db, chatId: number, messageRowId: number, text: string, tri: Triage, now: number): number {
