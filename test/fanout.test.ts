@@ -271,7 +271,7 @@ test('saying the same update again replaces the unsent draft instead of adding a
   assert.equal((db.prepare(`SELECT status FROM fanouts WHERE id = ?`).get(a.id) as { status: string }).status, 'cancelled')
 })
 
-// 25 Nov 2026 (live run): customer B said STOP; the "remind me" card for B still offered "Send to customer B"
+// 25 Nov 2026 (live run): customer B said STOP; the "remind me" card for B still offered "Send to <B>"
 // and one tap sent the shipped note from the seller's Telegram. STOP means nothing goes out from here.
 test('after STOP the reminder card only says "tell from your phone": no Send, and a send is refused', async () => {
   const { db, bot, f } = service()

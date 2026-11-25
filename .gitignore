@@ -7,3 +7,4 @@ data/
 .env.*
 docs/probes/tmp/
 vendor/
+*.bak
