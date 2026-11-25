@@ -48,11 +48,14 @@ export class ApiError extends Error {
   }
 }
 
-async function call<T>(s: Settings, path: string, init?: RequestInit, contentType = 'application/json'): Promise<T> {
+/** Speech-to-text runs on the shop's server: about 12 s per phrase on the live 2-vCPU VM (25 Nov 2026), so 8 s aborted it. */
+export const VOICE_END_TIMEOUT_MS = 30000
+
+async function call<T>(s: Settings, path: string, init?: RequestInit, contentType = 'application/json', timeoutMs = 8000): Promise<T> {
   const headers: Record<string, string> = { 'Content-Type': contentType }
   if (s.key) headers['X-TTA-Key'] = s.key
   const ctrl = new AbortController()
-  const timer = setTimeout(() => ctrl.abort(), 8000)
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs)
   try {
     const res = await fetch(`${s.server.replace(/\/$/, '')}${path}`, { ...init, headers, signal: ctrl.signal })
     if (!res.ok) throw new ApiError(res.status, `HTTP ${res.status}`)
@@ -83,5 +86,5 @@ export const voiceTransport: VoiceTransport = {
     await call<unknown>(loadSettings(), `/api/voice/${sessionId}/pcm?seq=${seq}`, { method: 'POST', body: bytes as unknown as BodyInit }, 'application/octet-stream')
   },
   // Speech-to-text runs on the server and may take a couple of seconds.
-  end: (sessionId: string) => call<VoiceEndResponse>(loadSettings(), `/api/voice/${sessionId}/end`, { method: 'POST' }),
+  end: (sessionId: string) => call<VoiceEndResponse>(loadSettings(), `/api/voice/${sessionId}/end`, { method: 'POST' }, 'application/json', VOICE_END_TIMEOUT_MS),
 }
