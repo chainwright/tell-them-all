@@ -284,8 +284,8 @@ Not in these numbers: the swipes through all 9 messages and the "Send to 8?" que
 
 ## Data and privacy
 
-- The server stores what the order list needs: the customer's first name, username, Telegram chat id, message text and date, orders, and opt-outs. Data stays in one SQLite file on the shop's own server.
-- The order confirmation tells the customer, in their language, that the shop keeps the messages only for the order, and that `STOP` stops updates.
+- The server stores every message of every chat the seller connects, both directions, with the customer's first name, username, Telegram chat id, orders and opt-outs. There is no retention limit or automatic deletion yet. Data stays in one SQLite file on the shop's own server.
+- The order confirmation tells the customer, in their language, that the chat is saved on the shop's server to handle the order, and that `STOP` stops updates.
 - Nothing is sent to a customer without a tap on the glasses, after the full text was on screen, and after a 5 s window to cancel. One exception: the shop bot answers a customer's own `/start` with one line (where updates come, and STOP). The seller can disconnect the bot at any time in Telegram.
 - The glasses app talks to one origin only, the shop's server (`backendOrigin` in `tta.config.json`, the `app.json` whitelist, CORS on the server). It contains no API keys.
 - Microphone: used only while the wearer talks: holding the touchpad, or between two taps (on the list, to say an update; on Edit, to say a reply). The audio goes to the shop's own server, is turned into text there by whisper.cpp, and is dropped. It is never stored.

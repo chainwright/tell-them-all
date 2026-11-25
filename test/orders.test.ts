@@ -78,7 +78,7 @@ test('order confirmation: deep link, privacy line, STOP; nobody dropped silently
   assert.equal(anna.business_connection_id, 'bc-demo-shop')
   assert.match(anna.text, /Your order is noted: blue mug/)
   assert.match(anna.text, /t\.me\/demo_shop_bot\?start=c7101/)
-  assert.match(anna.text, /I keep our messages only for your order/)
+  assert.match(anna.text, /Our chat is saved on the shop's server to handle your order/)
   assert.match(anna.text, /reply STOP/)
   assert.match(results.Lena, /Not sent: Lena - can't message from here \(no message from them in 24 h\)/)
   assert.match(results.Sara, /Sara said STOP, not messaged/)

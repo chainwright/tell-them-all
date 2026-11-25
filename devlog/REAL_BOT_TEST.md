@@ -35,7 +35,7 @@ A sends to S: `Hi! Is the blue mug still available?`
 
 A sends to S: `I'll take the blue mug, paid`
 - Glasses: add-order card, `Add to orders: blue mug`, `<A> says: paid - check your bank`. we picks `Add order, paid · tell <A>`.
-- A should get from S: `Thanks, <A>! Your order is noted: blue mug. Updates on it: t.me/TellThemAllDemoBot?start=c<A's chat id> I keep our messages only for your order; reply STOP to get no updates.`
+- A should get from S: `Thanks, <A>! Your order is noted: blue mug. Updates on it: t.me/TellThemAllDemoBot?start=c<A's chat id> Our chat is saved on the shop's server to handle your order; reply STOP to get no updates.`
 - A taps that link and then Start. A should get the same line as in step 1.
 
 ## 4. An order in Ukrainian (B)

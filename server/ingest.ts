@@ -61,12 +61,12 @@ export function defaultDraft(firstName: string, text: string, lang: Lang = langO
 export function orderDraft(firstName: string, item: string, orderLink: string, lang: Lang = 'en'): string {
   if (lang === 'uk') {
     const v = vocativeUk(firstName)
-    return `Дякую${v ? `, ${v}` : ''}! Ваше замовлення записано: ${item}. Новини про нього: ${orderLink} Листування зберігаю лише для замовлення; напишіть STOP, щоб не отримувати новин.`
+    return `Дякую${v ? `, ${v}` : ''}! Ваше замовлення записано: ${item}. Новини про нього: ${orderLink} Наше листування зберігається на сервері магазину, щоб вести замовлення; напишіть STOP, щоб не отримувати новин.`
   }
   if (lang === 'ru') {
-    return `Спасибо, ${firstName}! Ваш заказ записан: ${item}. Новости о нём: ${orderLink} Переписку храню только для заказа; напишите STOP, чтобы не получать новостей.`
+    return `Спасибо, ${firstName}! Ваш заказ записан: ${item}. Новости о нём: ${orderLink} Наша переписка хранится на сервере магазина, чтобы вести заказ; напишите STOP, чтобы не получать новостей.`
   }
-  return `Thanks, ${firstName}! Your order is noted: ${item}. Updates on it: ${orderLink} I keep our messages only for your order; reply STOP to get no updates.`
+  return `Thanks, ${firstName}! Your order is noted: ${item}. Updates on it: ${orderLink} Our chat is saved on the shop's server to handle your order; reply STOP to get no updates.`
 }
 
 /** The shop bot's answer to /start, in the customer's language. */

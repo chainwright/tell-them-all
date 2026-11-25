@@ -6,11 +6,11 @@ export const PRIVACY_HTML = `<!doctype html><html lang="en"><head><meta charset=
 <h1>Tell-them-all shop bot: privacy</h1>
 <p>This bot helps one small shop answer its customers on Telegram. It is a demo for the Even Realities hackathon, run by Elite Product LLC.</p>
 <h2>What it keeps</h2>
-<p>Only what the shop's order list needs: your first name, username, Telegram chat id, the text and date of your messages to the shop, your orders, and whether you sent STOP. It is kept in one database on the shop's server. It is not sold or shared.</p>
+<p>Every message in a chat between you and the shop, in both directions, with its date; your first name, username and Telegram chat id; your orders; and whether you sent STOP. It is kept in one database on the shop's server, with no automatic deletion yet. It is not sold or shared.</p>
 <h2>What it sends</h2>
-<p>Nothing goes to you unless the seller approved it on the shop's glasses, after reading the full text. The one exception: if you send /start to the bot, it answers with one line about updates and STOP.</p>
+<p>Nothing goes to you unless the seller approved it on the shop's glasses, after reading the full text. The one exception: if you send /start to the bot, it answers with one line about updates and STOP. Sending /start after STOP turns updates back on.</p>
 <h2>Voice</h2>
-<p>The seller's voice is turned into text on the shop's server and then dropped. It is never stored. Customers' voice messages are not processed.</p>
+<p>The seller's voice is turned into text on the shop's server. The audio sits in a temporary file only while that runs and is then deleted. Customers' voice messages are not processed.</p>
 <h2>Stop</h2>
-<p>Send <b>STOP</b> to stop all updates from the shop. To have your data deleted, write to the shop and say so.</p>
+<p>Send <b>STOP</b> to stop all updates from the shop. To have your data deleted, write to the shop: it is removed by hand, there is no automatic way yet.</p>
 </body></html>`
