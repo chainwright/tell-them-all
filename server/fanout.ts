@@ -510,7 +510,7 @@ export class FanoutService {
       if (r.status === 'sending') {
         // A message that was mid-call when the process died may or may not have gone out: don't resend it.
         this.db
-          .prepare(`UPDATE fanout_recipients SET status = 'failed', error = 'unknown after restart, check the chat' WHERE fanout_id = ? AND status = 'sending'`)
+          .prepare(`UPDATE fanout_recipients SET status = 'unknown', error = 'server restarted mid-send' WHERE fanout_id = ? AND status = 'sending'`)
           .run(r.id)
         void this.run(r.id)
       } else this.arm(r.id, Math.max(0, (r.send_at ?? 0) - this.now()))
@@ -586,7 +586,10 @@ export class FanoutService {
             continue
           }
           const why = err instanceof Error ? err.message : 'error'
-          mark.run('failed', null, null, why.slice(0, 200), null, null, id, r.chat_id)
+          // Only a definite refusal (4xx) means nothing went out. No answer (timeout, dropped
+          // connection, 5xx) may have gone out: "check the chat", never sent again on its own.
+          const definite = err instanceof TelegramApiError && err.code >= 400 && err.code < 500
+          mark.run(definite ? 'failed' : 'unknown', null, null, why.slice(0, 200), null, null, id, r.chat_id)
           break
         }
       }
@@ -613,6 +616,18 @@ export class FanoutService {
       .prepare(`SELECT chat_id AS chatId, text, note, error FROM fanout_recipients WHERE fanout_id = ? AND skip = 0 AND status IN ('not_sent','failed')`)
       .all(id) as Array<{ chatId: number; text: string; note: string; error: string | null }>
     this.remind(missed.map((m) => ({ ...m, error: m.error ?? undefined })), Math.floor(this.now() / 1000))
+    // "Not sure it reached Tom": a card to look in the chat. It carries no Send and no text to repeat by itself.
+    const unsure = this.db
+      .prepare(`SELECT r.chat_id AS chatId, r.name, r.text FROM fanout_recipients r WHERE r.fanout_id = ? AND r.skip = 0 AND r.status = 'unknown'`)
+      .all(id) as Array<{ chatId: number; name: string; text: string }>
+    for (const u of unsure) {
+      const nowS = Math.floor(this.now() / 1000)
+      const open = this.db.prepare(`SELECT 1 FROM cards WHERE chat_id = ? AND kind = 'remind' AND draft = ? AND status = 'unknown'`).get(u.chatId, u.text)
+      if (open) continue
+      this.db
+        .prepare(`INSERT INTO cards (kind, chat_id, message_id, quote, draft, status, result, created_at, updated_at) VALUES ('remind', ?, 0, 'your update', ?, 'unknown', ?, ?, ?)`)
+        .run(u.chatId, u.text, `Not sure it reached ${u.name} - check the chat`, nowS, nowS)
+    }
     this.db.prepare(`UPDATE fanouts SET status = 'sent', finished_at = ?, updated_at = ? WHERE id = ?`).run(this.now(), this.now(), id)
     this.log(`fanout ${id} done: ${sent} sent`)
     this.onSent()
@@ -629,6 +644,8 @@ export function resultLine(f: Fanout): string {
   const sent = f.recipients.filter((r) => r.status === 'sent').length
   const notSent = f.recipients.filter((r) => r.status === 'not_sent' || r.status === 'failed')
   const orders = f.kind === 'shipped' ? ' - orders updated' : ''
+  const unsure = f.recipients.filter((r) => r.status === 'unknown')
   const tail = notSent.length ? ` · Not sent: ${notSent.map((r) => r.name).join(', ')}` : ''
-  return `${sent} messaged${orders}${tail}`
+  const check = unsure.length ? ` · Check chat: ${unsure.map((r) => r.name).join(', ')}` : ''
+  return `${sent} messaged${orders}${tail}${check}`
 }

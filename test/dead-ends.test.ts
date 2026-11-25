@@ -308,3 +308,70 @@ test('"Tuesday, not Monday" never drafts Monday: corrections and negations are r
     f.stop()
   }
 })
+
+// ---- P0-8: a fan-out call that did not answer may have gone out: "Check chat", never sent again on its own ----
+
+import { TelegramApiError } from '../server/telegram/botApi.ts'
+import { CardService } from '../server/cards.ts'
+import { resultLine } from '../server/fanout.ts'
+
+for (const [what, err] of [
+  ['a timeout', new Error('The operation was aborted due to timeout')],
+  ['a 502 from Telegram', new TelegramApiError(502, 'Bad Gateway')],
+] as Array<[string, Error]>) {
+  test(`fan-out: ${what} marks that person "not sure - check the chat"; no tell-from-phone card, no second send`, async () => {
+    const { db, bot, f } = batchShop()
+    bot.failNext(err)
+    const out = f.create(parseFact('batch shipped', { catalogue, customers: f.customers() })!)
+    const first = out.recipients[0]
+    await f.act(out.id, { action: 'send', clientActionId: `to-${what}`, shown: shownOf(out) })
+    await new Promise((r) => setTimeout(r, 10))
+    await f.settle(out.id)
+    const done = f.get(out.id)!
+    assert.equal(done.recipients.find((r) => r.chatId === first.chatId)?.status, 'unknown')
+    assert.equal(done.recipients.filter((r) => r.status === 'sent').length, 7, 'the rest still go out')
+    assert.equal(resultLine(done), `7 messaged - orders updated · Not sent: Lena · Check chat: ${first.name}`)
+    // His card says "check the chat"; it is not a "tell from your phone" card with the text to repeat.
+    const cards = listInbox(db).filter((c) => c.chatId === first.chatId && c.kind === 'remind')
+    assert.deepEqual(cards.map((c) => c.status), ['unknown'])
+    assert.match(inboxLabel(cards[0]), /^Check chat · /)
+    assert.match(cards[0].result ?? '', new RegExp(`Not sure it reached ${first.name} - check the chat`))
+    assert.deepEqual(cardChoices(cards[0]).map((x) => x.label), ['Done, it went out', 'Later'])
+    // Nothing sends it again: not the card, not a reminder.
+    const calls = bot.calls
+    const svc = new CardService({ db, bot, windowMs: 0 })
+    assert.equal((await svc.act(cards[0].id, { action: 'send', clientActionId: `again-${what}`, shown: cards[0].draft })).ok, false)
+    await f.act(out.id, { action: 'remind', clientActionId: `rem-${what}` })
+    assert.equal(listInbox(db).filter((c) => c.chatId === first.chatId && c.kind === 'remind' && c.status !== 'unknown').length, 0)
+    assert.equal(bot.calls, calls)
+    f.stop()
+  })
+}
+
+test('fan-out: a definite refusal (403) is "Not sent" with a tell-from-phone card, as before; a send cut by a restart is "check the chat"', async () => {
+  const { db, bot, f } = batchShop()
+  bot.failNext(new TelegramApiError(403, 'Forbidden: bot was blocked by the user'))
+  const out = f.create(parseFact('batch shipped', { catalogue, customers: f.customers() })!)
+  const first = out.recipients[0]
+  await f.act(out.id, { action: 'send', clientActionId: 'r403', shown: shownOf(out) })
+  await new Promise((r) => setTimeout(r, 10))
+  await f.settle(out.id)
+  assert.equal(f.get(out.id)!.recipients.find((r) => r.chatId === first.chatId)?.status, 'failed')
+  assert.deepEqual(listInbox(db).filter((c) => c.chatId === first.chatId && c.kind === 'remind').map((c) => c.status), ['pending'])
+  f.stop()
+
+  // The process died while one call was in the air.
+  const b = batchShop()
+  const o2 = b.f.create(parseFact('batch shipped', { catalogue, customers: b.f.customers() })!)
+  b.db.prepare(`UPDATE fanouts SET status = 'sending' WHERE id = ?`).run(o2.id)
+  b.db.prepare(`UPDATE fanout_recipients SET status = 'sending' WHERE fanout_id = ? AND chat_id = ?`).run(o2.id, o2.recipients[0].chatId)
+  b.f.stop()
+  const after = new FanoutService({ db: b.db, bot: b.bot, catalogue, cancelWindowMs: 0, sleep: async () => {} })
+  after.resume()
+  await after.settle(o2.id)
+  const r0 = after.get(o2.id)!.recipients[0]
+  assert.equal(r0.status, 'unknown')
+  assert.ok(!b.bot.sent.some((m) => m.chat_id === r0.chatId), 'not sent again')
+  assert.deepEqual(listInbox(b.db).filter((c) => c.chatId === r0.chatId && c.kind === 'remind').map((c) => c.status), ['unknown'])
+  after.stop()
+})

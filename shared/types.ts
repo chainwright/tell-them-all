@@ -96,7 +96,11 @@ export interface ActionResponse {
 
 export type FactKind = 'shipped' | 'delay' | 'sold_out' | 'back' | 'pickup_closed'
 
-export type RecipientStatus = 'pending' | 'sent' | 'failed' | 'not_sent' | 'skipped' | 'cancelled'
+/**
+ * failed: Telegram refused it (4xx): nothing went out · not_sent: can't be messaged from here
+ * unknown: the call did not answer (timeout, 5xx, a restart mid-call): it may have gone out, so it is never sent again on its own
+ */
+export type RecipientStatus = 'pending' | 'sent' | 'failed' | 'not_sent' | 'skipped' | 'cancelled' | 'unknown'
 
 export interface FanoutRecipient {
   chatId: number

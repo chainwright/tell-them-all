@@ -785,6 +785,10 @@ function cardLines(card: Card, now: number): Ln[] {
       ? [...wrapped(`${card.channelNote[0]?.toUpperCase() ?? ''}${card.channelNote.slice(1)}.`, MID), ...(card.kind === 'add_order' ? [] : [L('Tell them from your phone, then tap Done.')])]
       : wrapped(`${replyHead(card)} "${draft}"`, BRIGHT)
   if (card.status === 'unknown') {
+    // From a fan-out: what may or may not have reached them is her own update, shown in full.
+    if (card.kind === 'remind') {
+      return [...wrapped(card.result ?? `Not sure it reached ${card.customer} - check the chat`, BRIGHT), ...wrapped(`Your update to ${card.customer}: "${card.draft}"`, MID), L('Look in the chat on your phone.', MID)]
+    }
     return [L(cut(`${card.customer}: "${card.quote}"`, LINE), DIM), ...wrapped(card.result ?? `Not sure it reached ${card.customer} - check the chat`, BRIGHT), L('Look in the chat on your phone.', MID)]
   }
   if (card.kind === 'media') {
@@ -931,11 +935,14 @@ export function view(state: State, now = Date.now()): View {
       if (f.status === 'cancelled') return textView([L('Cancelled. Nothing was sent.', BRIGHT), L(''), L('tap = continue', DIM)])
       const sent = f.recipients.filter((r) => r.status === 'sent')
       const missed = f.recipients.filter((r) => r.status === 'not_sent' || r.status === 'failed')
+      const unsure = f.recipients.filter((r) => r.status === 'unknown')
       const lines: Ln[] = [
         L(`${sent.length} messaged${f.kind === 'shipped' ? ' - orders updated' : ''}`, BRIGHT),
         ...missed.slice(0, 2).flatMap((r) => wrapped(`Not sent: ${r.name} - ${r.error ?? r.note}`, MID)),
         ...(missed.length > 2 ? [L(cut(`Also not sent: ${nameList(missed.slice(2))}`, LINE), MID)] : []),
         ...(missed.length ? wrapped(`${nameList(missed)} ${missed.length === 1 ? 'is' : 'are'} in your list to tell from your phone.`, BRIGHT) : []),
+        // No answer from Telegram: it may have gone out, so it is not sent again; she looks in the chat.
+        ...(unsure.length ? wrapped(`Not sure it reached ${nameList(unsure)} - check the chat (in your list).`, BRIGHT) : []),
       ]
       const items = sentChoices(f)
       return items.length ? listView(lines, items) : textView([...lines, L(''), L('tap = continue', DIM)])
