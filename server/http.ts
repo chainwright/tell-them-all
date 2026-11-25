@@ -1,4 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from 'node:http'
+import { PRIVACY_HTML } from './privacy.ts'
 import { timingSafeEqual } from 'node:crypto'
 import type { Db } from './db.ts'
 import type { BotApi } from './telegram/botApi.ts'
@@ -167,6 +168,11 @@ export function createAppServer(opts: ServerOptions): AppServer {
     }
 
     if (path === '/api/health' && req.method === 'GET') return send(res, 200, { ok: true })
+    if (path === '/privacy' && req.method === 'GET') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=3600' })
+      res.end(PRIVACY_HTML)
+      return
+    }
 
     // Telegram webhook: authenticated by the secret token Telegram echoes back.
     if (path === '/telegram/webhook' && req.method === 'POST') {
