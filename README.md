@@ -5,7 +5,7 @@ For one-person shops that sell through Telegram. Say one phrase on Even Realitie
 Entry for the Even Realities "Heads Up" hackathon (DoraHacks, 23–29 Nov 2026). Track 01 Messaging & News, plus Best Telegram integration.
 Author: Elite Product LLC.
 
-**Live server:** `https://tellthemall.149-248-46-73.sslip.io` with the real shop bot [@TellThemAllDemoBot](https://t.me/TellThemAllDemoBot) (webhook set, 25 Nov 2026). Send `/start` to the bot and the server answers with one line on where updates come and how STOP works . The glasses side runs in the Even Hub simulator against that server (`npm run sim-live`, see "Live server"). One full run through a real Telegram Business account (two customers, EN and UK, STOP, "batch shipped") passed on 25 Nov 2026: `devlog/LIVE_RUN_2026-11-25.md`.
+**Live server:** `https://tellthemall.149-248-46-73.sslip.io` with the real shop bot [@TellThemAllDemoBot](https://t.me/TellThemAllDemoBot) (webhook set, 25 Nov 2026). Send `/start` to the bot and the server answers with one line on where updates come and how STOP works. The glasses side runs in the Even Hub simulator against that server (`npm run sim-live`, see "Live server"). One full run through a real Telegram Business account (two customers, EN and UK, STOP, "batch shipped") passed on 25 Nov 2026: `devlog/LIVE_RUN_2026-11-25.md`.
 
 ## How it works
 
