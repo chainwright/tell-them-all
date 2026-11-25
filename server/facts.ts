@@ -17,6 +17,10 @@ export interface Fact {
   only: number[]
   /** Customers named as exceptions ("shipped except Lena"). */
   except: number[]
+  /** shipped / delay: only the orders of these items ("the blue mugs shipped"). */
+  onlyItems?: string[]
+  /** shipped / delay: not the orders of these items ("everything shipped except the blue mug"). */
+  exceptItems?: string[]
   /**
    * A name said that fits more than one customer ("Anna" with two Annas). They are shown to the
    * seller but left out until she picks one: a first name never widens who is told.
@@ -107,11 +111,61 @@ function findReason(t: string): string | undefined {
   return r.replace(/^the /, '').replace(/^(kiln|oven|printer|courier|car|van)/, 'the $1')
 }
 
+// Words that say nothing about WHO is told. Anything else left over in a "shipped" / "ships
+// Monday" phrase, once names, items and the reason are taken out, is a scope we could not match
+// ("the red plates", "everyone in Germany", "Bob"): the update is refused, never widened.
+const GENERIC = new Set(
+  (
+    // "bats", "patch": what speech-to-text sometimes hears for "batch".
+    "the a an all every everything everyone everybody batch batches bats bat batched patch badge bash order orders parcel parcels package packages today today's now just " +
+    "has have had been is are was were got get out this morning afternoon evening tonight already of them it they my our i i've ive we we've weve " +
+    "and both for will be so thanks thank you please that on at until till by next week tomorrow weekend delayed late little bit shipping ship ships " +
+    "shipped sent dispatched posted went go goes way its their only paid ones one customers customer people items item stuff too also well ok okay " +
+    "hey hi to in from with there here up yet still again then " +
+    "все всі замовлення заказы заказ сьогодні сегодня партія партію партию партия партии посилки посылки я ми мы вже уже в у до на і и " +
+    "відправила відправлено відправлені відправив отправила отправлено отправлены отправил відправлю відправимо отправлю отправим затримка задержка " +
+    "неділю неділя воскресенье наступного тижня следующей неделе"
+  ).split(' ').concat(DAYS, Object.keys(DAY_UK)),
+)
+
+const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/** Every catalogue item named in `t`, longest alias first; returns the text with them taken out. */
+function takeItems(catalogue: CatalogueItem[], t: string): { items: string[]; rest: string } {
+  const pairs = catalogue.flatMap((c) => c.aliases.map((a) => ({ name: c.name, alias: normalize(a).trim() }))).filter((p) => p.alias)
+  pairs.sort((a, b) => b.alias.length - a.alias.length)
+  const items: string[] = []
+  let rest = t
+  for (const p of pairs) {
+    const re = new RegExp(`(?<= )${esc(p.alias)}(?= )`, 'g')
+    if (!re.test(rest)) continue
+    rest = rest.replace(re, ' ').replace(/ +/g, ' ')
+    if (!items.includes(p.name)) items.push(p.name)
+  }
+  return { items, rest }
+}
+
+function takeNames(customers: Customer[], t: string): string {
+  let rest = t
+  for (const c of customers) for (const f of nameForms(c.name)) rest = rest.replace(new RegExp(`(?<= )${esc(f)}('s|s)?(?= )`, 'g'), ' ')
+  return rest.replace(/ +/g, ' ')
+}
+
+/** Words that are not generic and not a number: what we could not place. */
+function leftover(t: string): string[] {
+  return t.trim().split(' ').filter((w) => w && !GENERIC.has(w) && !/^\d+$/.test(w))
+}
+
+export type Parsed = { fact: Fact } | { refuse: string } | null
+
 /**
- * Parses what the seller said. Returns null when it is not one of the facts we handle,
- * so the glasses can say "not an update I know" instead of guessing.
+ * Parses what the seller said.
+ *  - `{ fact }`: one of the updates we handle;
+ *  - `{ refuse }`: it is an update, but who it is for could not be matched ("the red plates
+ *    shipped", "except the teapot"): nobody is picked, and the words say why;
+ *  - null: not an update we know.
  */
-export function parseFact(heard: string, ctx: { catalogue: CatalogueItem[]; customers: Customer[] }): Fact | null {
+export function parseUpdate(heard: string, ctx: { catalogue: CatalogueItem[]; customers: Customer[] }): Parsed {
   const t = normalize(heard)
   if (t.trim() === '') return null
   const base = { only: [] as number[], except: [] as number[], heard: heard.trim() }
@@ -130,25 +184,53 @@ export function parseFact(heard: string, ctx: { catalogue: CatalogueItem[]; cust
   const narrowed = inHead.sure.length + inHead.unsure.length > 0
   Object.assign(base, unsure.length ? { unsure } : {}, narrowed ? { narrowed } : {})
 
-  if (PICKUP.test(t)) return { ...base, kind: 'pickup_closed', only: named, except }
+  if (PICKUP.test(t)) return { fact: { ...base, kind: 'pickup_closed', only: named, except } }
 
   const item = findItem(ctx.catalogue, t)
-  if (SOLD_OUT.test(t) && item) return { ...base, kind: 'sold_out', item }
+  if (SOLD_OUT.test(t) && item) return { fact: { ...base, kind: 'sold_out', item } }
   if (BACK.test(t) && item && !SHIPPED.test(t)) {
     const n = / (\d+) (left|more|of them|pieces|шт|штук|залишилось|осталось)? /.exec(t)
-    return { ...base, kind: 'back', item, count: n ? Number(n[1]) : undefined }
+    return { fact: { ...base, kind: 'back', item, count: n ? Number(n[1]) : undefined } }
   }
 
   const when = findWhen(t)
   // "ships Monday" is a delay; "shipped" (past) is a shipment.
-  if (when && DELAY_VERB.test(t) && !SHIPPED.test(t.replace(/ will ship /, ' '))) {
-    return { ...base, kind: 'delay', when, reason: findReason(t), only: named, except }
+  const kind: FactKind | undefined =
+    when && DELAY_VERB.test(t) && !SHIPPED.test(t.replace(/ will ship /, ' ')) ? 'delay'
+    : / (delayed|late|затримка|задержка) /.test(t) ? 'delay'
+    : SHIPPED.test(t) ? 'shipped'
+    : undefined
+  if (!kind) return null
+
+  // Who: an item narrows the list like a name does ("the blue mugs shipped", "except the blue
+  // mug"). The reason ("because the glaze for the blue mugs ran out") says nothing about who.
+  const noReason = (x: string) => {
+    const m = REASON.exec(x)
+    return m ? `${x.slice(0, m.index)} ${x.slice(m.index + m[0].length)} `.replace(/ +/g, ' ') : x
   }
-  if (/ (delayed|late|затримка|задержка) /.test(t)) {
-    return { ...base, kind: 'delay', when, reason: findReason(t), only: named, except }
+  const headItems = takeItems(ctx.catalogue, noReason(head))
+  const tailItems = takeItems(ctx.catalogue, tail)
+  const unknown = [...leftover(takeNames(ctx.customers, headItems.rest)), ...leftover(takeNames(ctx.customers, tailItems.rest))]
+  const said = `Heard "${heard.trim()}".`
+  const how = `Say names or an item from your list, e.g. "blue mugs shipped"${kind === 'delay' ? '; a reason goes after "because"' : ''}.`
+  if (unknown.length) {
+    return { refuse: `${said} I can't tell who "${unknown.join(' ')}" means: not a customer or an item on your list. Nobody was picked. ${how}` }
   }
-  if (SHIPPED.test(t)) return { ...base, kind: 'shipped', only: named, except }
-  return null
+  if (ex && !except.length && !inTail.unsure.length && !tailItems.items.length) {
+    return { refuse: `${said} I can't tell who to leave out. Nobody was picked. ${how}` }
+  }
+  const scope = {
+    ...(headItems.items.length ? { onlyItems: headItems.items } : {}),
+    ...(tailItems.items.length ? { exceptItems: tailItems.items } : {}),
+  }
+  if (kind === 'delay') return { fact: { ...base, kind, when, reason: findReason(t), only: named, except, ...scope } }
+  return { fact: { ...base, kind, only: named, except, ...scope } }
+}
+
+/** The fact, or null when the phrase is not an update we know or who it is for could not be matched. */
+export function parseFact(heard: string, ctx: { catalogue: CatalogueItem[]; customers: Customer[] }): Fact | null {
+  const r = parseUpdate(heard, ctx)
+  return r && 'fact' in r ? r.fact : null
 }
 
 /** Words that help speech-to-text hear the shop's own vocabulary. */

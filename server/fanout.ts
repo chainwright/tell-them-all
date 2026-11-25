@@ -93,6 +93,13 @@ export function messageFor(fact: Fact, name: string, lang: Lang, items: string[]
   }
 }
 
+/** Which orders a shipped / delay fact is about, by item ("the blue mugs shipped", "except the blue mug"). */
+function itemFilter(fact: Fact): (item: string) => boolean {
+  const only = fact.onlyItems ?? []
+  const except = fact.exceptItems ?? []
+  return (item) => (only.length === 0 || only.includes(item)) && !except.includes(item)
+}
+
 interface Pick {
   chatId: number
   name: string
@@ -228,7 +235,23 @@ export class FanoutService {
     const narrow = (id: number) => (unsure.has(id) || !narrowed || fact.only.includes(id)) && !fact.except.includes(id)
     let headline = ''
     let arithmetic = ''
-    const orders = this.openOrders().filter((o) => narrow(o.chat_id))
+    // An item said with "shipped" / "ships Monday" narrows the orders like a name does.
+    const itemOk = itemFilter(fact)
+    const scoped = fact.kind === 'shipped' || fact.kind === 'delay'
+    const named = this.openOrders().filter((o) => narrow(o.chat_id))
+    const orders = scoped ? named.filter((o) => itemOk(o.item)) : named
+    const onlyItems = scoped ? (fact.onlyItems ?? []) : []
+    const exceptItems = scoped ? (fact.exceptItems ?? []) : []
+    const of = onlyItems.length ? `${list(onlyItems)} ` : ''
+    /** Named on the card, so the seller sees what the item left out: "other items not included: 7", "left out: blue mug (2)". */
+    const leftOut = (pool: typeof named) => {
+      const parts: string[] = []
+      const others = pool.filter((o) => onlyItems.length && !onlyItems.includes(o.item)).length
+      if (others) parts.push(`other items not included: ${others}`)
+      const ex = exceptItems.map((i) => ({ i, n: pool.filter((o) => o.item === i).length })).filter((x) => x.n)
+      if (ex.length) parts.push(`left out: ${ex.map((x) => `${x.i} (${x.n})`).join(', ')}`)
+      return parts.length ? ` · ${parts.join(' · ')}` : ''
+    }
 
     if (fact.kind === 'shipped' || fact.kind === 'pickup_closed') {
       const ready = fact.kind === 'shipped' ? orders.filter((o) => o.paid) : orders
@@ -236,8 +259,8 @@ export class FanoutService {
       for (const o of ready) add(o.chat_id, o.first_name, 'bought', o.item, o.tracking)
       const people = byChat.size
       const n = ready.length
-      headline = fact.kind === 'shipped' ? `Shipped today: ${n} paid order${n === 1 ? '' : 's'}` : `Pickup closed today: ${n} order${n === 1 ? '' : 's'}`
-      arithmetic = `${people} bought = ${people}`
+      headline = fact.kind === 'shipped' ? `Shipped today: ${n} paid ${of}order${n === 1 ? '' : 's'}` : `Pickup closed today: ${n} order${n === 1 ? '' : 's'}`
+      arithmetic = `${people} bought = ${people}${leftOut(named.filter((o) => o.paid))}`
       if (unpaid.length) {
         const names = [...new Set(unpaid.map((o) => o.first_name))]
         arithmetic += ` · not paid, left out: ${names.join(', ')}`
@@ -245,10 +268,12 @@ export class FanoutService {
     } else if (fact.kind === 'delay') {
       for (const o of orders) add(o.chat_id, o.first_name, 'bought', o.item, null)
       const bought = byChat.size
-      for (const a of this.askers((t) => ASKED_ABOUT_ORDER.test(t))) if (!byChat.has(a.chatId) && narrow(a.chatId)) add(a.chatId, a.name, 'asked')
+      // People who only asked have no order, so no item: with "blue mugs ship Monday" they are not guessed in.
+      if (!onlyItems.length) for (const a of this.askers((t) => ASKED_ABOUT_ORDER.test(t))) if (!byChat.has(a.chatId) && narrow(a.chatId)) add(a.chatId, a.name, 'asked')
       const asked = byChat.size - bought
-      headline = fact.when ? `Ships ${fact.when}: ${bought} order${bought === 1 ? '' : 's'}` : `Delayed: ${bought} order${bought === 1 ? '' : 's'}`
-      arithmetic = asked ? `${bought} bought + ${asked} asked = ${bought + asked}` : `${bought} bought = ${bought}`
+      const n = orders.length
+      headline = fact.when ? `Ships ${fact.when}: ${onlyItems.length ? n : bought} ${of}order${(onlyItems.length ? n : bought) === 1 ? '' : 's'}` : `Delayed: ${onlyItems.length ? n : bought} ${of}order${(onlyItems.length ? n : bought) === 1 ? '' : 's'}`
+      arithmetic = (asked ? `${bought} bought + ${asked} asked = ${bought + asked}` : `${bought} bought = ${bought}`) + leftOut(named)
     } else {
       const item = this.catalogue.find((c) => c.name === fact.item)
       const aliases = (item?.aliases ?? [fact.item ?? '']).map((a) => normalize(a))
@@ -572,12 +597,16 @@ export class FanoutService {
     applyStockFact(this.db, fanout.kind, fact.item, fact.count, Math.floor(this.now() / 1000))
     if (fanout.kind === 'shipped') {
       // The fact is true for everyone she didn't remove, messaged or not.
-      this.db
+      // Only the orders the update was about: "the blue mugs shipped" leaves her other orders open.
+      const itemOk = itemFilter(fact)
+      const open = this.db
         .prepare(
-          `UPDATE orders SET status = 'shipped', updated_at = ? WHERE status = 'open' AND paid = 1
+          `SELECT id, item FROM orders WHERE status = 'open' AND paid = 1
              AND chat_id IN (SELECT chat_id FROM fanout_recipients WHERE fanout_id = ? AND skip = 0)`,
         )
-        .run(Math.floor(this.now() / 1000), id)
+        .all(id) as Array<{ id: number; item: string }>
+      const upd = this.db.prepare(`UPDATE orders SET status = 'shipped', updated_at = ? WHERE id = ?`)
+      for (const o of open) if (itemOk(o.item)) upd.run(Math.floor(this.now() / 1000), o.id)
     }
     // Whoever the update did not reach is never silently counted as told: a card to tell them waits in the list.
     const missed = this.db

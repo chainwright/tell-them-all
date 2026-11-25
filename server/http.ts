@@ -12,7 +12,7 @@ import { listOrders, type CatalogueItem } from './orders.ts'
 import { attachTracking } from './tracking.ts'
 import { LANGS, setCustomerLang, type Lang } from './lang.ts'
 import { FanoutService } from './fanout.ts'
-import { parseFact, sttPrompt } from './facts.ts'
+import { parseUpdate, sttPrompt } from './facts.ts'
 import { VoiceSessions, MAX_CHUNK_BYTES } from './voice/sessions.ts'
 import type { Transcriber } from './voice/transcriber.ts'
 import type {
@@ -116,11 +116,13 @@ export function createAppServer(opts: ServerOptions): AppServer {
     log(`voice ${purpose}: ${seconds.toFixed(1)} s audio, stt ${sttMs} ms, heard ${transcript.length} chars`)
     if (!transcript) return { ok: false, transcript, message: "Didn't catch that. Hold and speak.", seconds, sttMs }
     if (purpose === 'reply') return { ok: true, transcript, message: `Heard: "${transcript}"`, seconds, sttMs }
-    const fact = parseFact(transcript, { catalogue, customers: fanouts.customers() })
-    if (!fact) {
+    const parsed = parseUpdate(transcript, { catalogue, customers: fanouts.customers() })
+    if (!parsed) {
       return { ok: false, transcript, message: `Heard "${transcript}". Not an update I know. Try "batch shipped".`, seconds, sttMs }
     }
-    const fanout = fanouts.create(fact)
+    // An update, but who it is for could not be matched: nobody is picked (never widened to everyone).
+    if ('refuse' in parsed) return { ok: false, transcript, message: parsed.refuse, seconds, sttMs }
+    const fanout = fanouts.create(parsed.fact)
     return { ok: true, transcript, message: fanout.headline, fanout, seconds, sttMs }
   }
 
