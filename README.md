@@ -1,11 +1,15 @@
 # Tell-them-all
 
-For one-person shops that sell through Telegram. Say one phrase on Even Realities G2 glasses ("batch shipped") and every customer the app can reach gets their own exact message, in their own language; the ones it can't reach are named and put in your list to tell. Nothing goes out that the glasses did not show you in full, nothing goes out without your tap, and every send waits 5 s for a double tap to cancel.
+For one-person shops that sell through Telegram. Say one phrase on Even Realities G2 glasses ("batch shipped") and every customer the app can reach gets their own exact message, in their own language; the ones it can't reach are named and put in your list to tell. Every message is drawn in full on the glasses before Send can be picked, nothing goes to a customer without a Send tap from the paired app (the one exception: the shop bot's one-line answer to `/start`), and every send waits 5 s for a double tap to cancel.
+
+**Who it is for, and what is not there yet.** A person who makes and sells things alone (ceramics, candles, baking, 3D prints), takes orders in Telegram chats, and answers "is it still available?" and "has mine shipped?" with their hands busy. We have no named seller: nobody outside our team has used it, and the picture of that day comes from our desk research of 18-19 Nov (what sellers post about their day, much of it read second-hand), not from an interview. Everything below was built and tested in the Even Hub simulator with a fake Telegram, plus one run on a real Telegram Business connection with our own accounts (see "What ran live"). No G2 hardware, no real customer, no real microphone yet.
 
 Entry for the Even Realities "Heads Up" hackathon (DoraHacks, 23–29 Nov 2026). Track 01 Messaging & News, plus Best Telegram integration.
 Author: Elite Product LLC.
 
-**Live server:** `https://tellthemall.149-248-46-73.sslip.io` with the real shop bot [@TellThemAllDemoBot](https://t.me/TellThemAllDemoBot) (webhook set, 25 Nov 2026). Send `/start` to the bot and the server answers with one line on where updates come and how STOP works. The glasses side runs in the Even Hub simulator against that server (`npm run sim-live`, see "Live server"). One full run through a real Telegram Business account (two customers, EN and UK, STOP, "batch shipped") passed on 25 Nov 2026: `devlog/LIVE_RUN_2026-11-25.md`.
+**Live server:** `https://tellthemall.149-248-46-73.sslip.io` with the real shop bot [@TellThemAllDemoBot](https://t.me/TellThemAllDemoBot) (webhook set, 25 Nov 2026). Send `/start` to the bot and the server answers with one line on where updates come and how STOP works. The glasses side runs in the Even Hub simulator against that server (`npm run sim-live`, see "Live server"). The changes made in this repository after commit a7f8b66 (Later before Send, STOP / START, the refusals, messages without text, the token link) have not been deployed to that server yet: they are in the code and in the local runs only.
+
+**What ran live, exactly as it happened** (`devlog/LIVE_RUN_2026-11-25.md`). On 25 Nov 2026 we went once through a real Telegram Business connection. The seller was our own account, the two customers (one writing English, one Ukrainian) were two more accounts of ours, the glasses were the Even Hub simulator, and the "voice" was the recorded macOS `say` file `fixtures/voice/batch_shipped.wav` fed in as the microphone. An order from each customer, STOP from customer B and "batch shipped" went through, and the run found three bugs. Afterwards, the local simulator checks were started on the same machine while that live simulator session was still open. They attached to it instead of to their own local server, and their scripted taps approved the reminder card for B through the live server: **one extra message (the "shipped" note) reached customer B after B had said STOP**. Fixed in cf64569: a reminder card can no longer send anything, and the simulator scripts refuse to start when their ports are already in use. Nobody outside our team has checked any of this.
 
 ## How it works
 
@@ -29,7 +33,7 @@ Telegram (customers) ──> shop's Business bot ──> Tell-them-all server (N
 - **Never twice.** Each approved message (card + exact text) has its own key and is sent at most once. A Telegram call that does not answer (timeout, dropped connection) marks the card `Check chat`: it may have gone out, so it is never sent again on its own; the seller looks in her chat and taps `Done, it went out`. Only a definite refusal from Telegram (4xx) can be tried again.
 - Double tap goes back one step. On the root list, double tap calls `shutDownPageContainer(1)` (the system exit dialog).
 - Every action carries a client id, and the server applies each id at most once. If the WebView reloads in the middle of a send, the app retries with the same id and the customer still gets one message.
-- State (screen, last cards, a pending action) is kept in `localStorage`, so a reload comes back on the same screen and never starts black.
+- State (screen, last cards, a pending action) is kept in `localStorage`, so a reload comes back on the same screen. In the simulator runs the first frame was never black; one still of our live run (08) is a blank frame, and we do not know why.
 
 ### Reaching a customer (who gets what, and why)
 
@@ -111,14 +115,14 @@ You send from your Telegram: "Hi Jonas, yes, the blue mug is in stock - 2 left. 
 
 ### One day, cleared from the glasses (`npm run sim-day`)
 
-`fixtures/day4_day.json` is one shop day: 18 customer messages in English, Ukrainian and Russian, in two waves around "batch shipped". The script runs the real app in the simulator against the real server (fake Telegram, local whisper.cpp), and the seller clears everything from the glasses:
+`fixtures/day4_day.json` is one shop day: 18 customer messages in English, Ukrainian and Russian, in two waves around "batch shipped". The script runs the real app in the simulator against the real server (fake Telegram, local whisper.cpp), and clears everything with the glasses' own inputs, in the seller's place: taps, swipes, holds, and recorded voice files for what she says:
 
 - **Morning, 10 messages, 9 cards** ("thank you!" makes none). Five answers from her list go out after a swipe down to Send, one tap and the 5 s window: stock in English, Ukrainian and Russian, shipping in Russian (`3–5 дней`), a price in Ukrainian. Two answers are by voice: Norway is not in her shipping list, and a custom-mug request. Sara says she paid; the seller checks and adds the order as paid, and the confirmation goes out. One "when will mine ship?" has no ship date yet, so she taps Later. Дмитрий asks about shipping and then about the blue mug before she answers: that is two cards, and neither question is lost.
 - **Midday**: she holds and says "batch shipped". The card shows the 5 paid open orders, every name. She opens the preview, goes back twice to the list (the update stays as a draft row), opens it again, swipes through all 5 messages to the summary and sends.
 - **Afternoon, 8 messages**: three "any news?" / "has mine shipped??" become ask-again cards with Resend. There is one new order (not paid yet), a price that is missing from her list (she answers by voice), and a sold-out answer in Ukrainian. "Спасибо!" and STOP make no card. The question she put off in the morning now says `Your update at … answered it`, and she taps Done.
 - **End**: `Nothing waiting`. On the first card the script also walks back one step at a time: Edit, double tap back to the card, the OS menu to Privacy, double tap back to that same card, double tap to the list.
 
-Every sent text is checked against the card it came from. Send sends the card's own draft, as shown. A voice answer sends exactly the text the glasses showed: whisper heard "The espresso cup is €15." and that is what went out. No draft has a number that is not in her facts. Result of our run on 25 Nov 2026 with this flow (`docs/probes/day4-day.json`, M4 Mac mini, fake Telegram, whisper.cpp with `auto` language): 18 messages, 16 cards cleared, 19 messages sent (including the 5 updates), 75 simulator inputs for the whole day (moving the highlight and the back-walk included; it was 74 with the "Send to …?" screen, so the count did not go down: one tap became one swipe), 200 s of wall time. An answer from her list took 5.7-5.8 s from opening the card to sent, 5 s of it the cancel window. Adding an order took 6.1-6.3 s. Voice answers took 11.4-13.8 s each, from picking "Answer by voice" to sent: the recorded phrase played in real time (2.2-4.3 s, the length of the three WAV files), speech-to-text, and the 5 s window.
+Every sent text is checked against the card it came from. Send sends the card's own draft, as shown. A voice answer sends exactly the text the glasses showed: whisper heard "The espresso cup is €15." and that is what went out. No draft has a number that is not in her facts. Result of our run on 25 Nov 2026 with this flow (`docs/probes/day4-day.json`, M4 Mac mini, fake Telegram, whisper.cpp with `auto` language): 18 messages, 16 cards cleared, 19 messages sent (including the 5 updates), 75 simulator inputs for the whole day (moving the highlight and the back-walk included; it was 74 with the "Send to …?" screen, so the count did not go down: one tap became one swipe), 200 s of wall time. An answer from her list took 5.7-5.8 s from opening the card to sent, 5 s of it the cancel window. Adding an order took 6.1-6.3 s. Voice answers took 11.2-13.9 s each, from picking "Answer by voice" to sent: the recorded phrase played in real time (2.2-4.3 s, the length of the three WAV files), speech-to-text, and the 5 s window.
 
 | Morning list | Answer from her list | Not in her list | Voice answer, exact text | Asks again | Answered by the update |
 |---|---|---|---|---|---|
@@ -136,21 +140,21 @@ Every sent text is checked against the card it came from. Send sends the card's 
 
 | Set | Exact outcome | Matching precision | Matching recall | Needed her, got an automatic draft | Needed her, got no card | Invented numbers |
 |---|---|---|---|---|---|---|
-| 60 messages, first run before any tuning | 53/60 | 32/35 = 0.91 | 32/33 = 0.97 | 3 | 0 | 0 |
+| 60 messages, our first run before any tuning (cannot be re-run: the rules changed) | 53/60 | 32/35 = 0.91 | 32/33 = 0.97 | 3 | 0 | 0 |
 | Same 60 after the fixes (tuned on this set) | 56/60 | 33/33 = 1.00 | 33/33 = 1.00 | 0 | 0 | 0 |
 | 20 held out, written after the fixes, measured once | 17/20 | 10/10 = 1.00 | 10/12 = 0.83 | 0 | 0 | 0 |
 
 - The 60 messages (`fixtures/day4_messages.json`) are one shop week in English, Ukrainian and Russian: stock, price, shipping, order status, ask-again, orders, thanks, STOP, and off-list questions. We labelled them by the product rule before running the matcher. Several are hard on purpose.
 - The first run had three wrong automatic drafts: "Do you have anything in yellow?" was answered with the stock of the green vase from the customer's earlier message; "The tracking link doesn't work" got a resend of "shipped"; "I'll take a look later" became an order card. The fixes are general rules, not phrase patches: an item from an earlier message is used only when the new message points back at it ("is **it** still available?"), problem reports always go to the seller, and "I'll take…" without an item is not an order.
 - The second row is optimistic because the rules were tuned on that set. The held-out row is the honest one. Its misses all make an exception card instead of a draft (the seller answers herself), and none is a wrong automatic draft: "Чи є ще зелені вази?" (a plural form that is not in the catalogue's word list), "Скільки ще чекати?" (how much longer, with no "ship" word), "Спасибо, жду" (an extra card for a thank-you).
-- Re-run on 23 Nov 2026 after the changes in this round (language, paid, tracking): the same numbers on both sets (56/60; held out 17/20, precision 10/10, recall 10/12, 0 wrong automatic drafts, 0 dropped, 0 invented numbers).
+- Re-run on 25 Nov 2026, on a clean clone of cf64569 during our second review round and again by us after the changes of that day (a yes to our own question, shipping words, messages without text): the same numbers on both sets (56/60; held out 17/20, precision 10/10, recall 10/12, 0 wrong automatic drafts, 0 dropped, 0 invented numbers).
 - `npm test` keeps the safety lines at zero on both sets (no wrong automatic draft, nothing dropped, no number in a draft that is not in her facts) and fails if precision or recall falls below 0.95 on the 60.
 
 ### Voice
 
-- The G2 microphone gives PCM, 16 kHz, signed 16-bit little-endian, mono, about 100 ms per event. The app numbers the buffers and posts them to `POST /api/voice/:session/pcm?seq=N` in ~300 ms pieces. The server orders them by `seq` and ignores repeats. A phrase is capped at 20 s.
+- The G2 microphone gives PCM, 16 kHz, signed 16-bit little-endian, mono, about 100 ms per event (per the Even Hub docs; no `audioEvent` has arrived in any of our runs, because the simulator on our Mac has no input device). The app numbers the buffers and posts them to `POST /api/voice/:session/pcm?seq=N` in ~300 ms pieces. The server orders them by `seq` and ignores repeats. A phrase is capped at 20 s.
 - Speech-to-text is [whisper.cpp](https://github.com/ggml-org/whisper.cpp) on the shop's own server, behind a `Transcriber` interface (`server/voice/transcriber.ts`). Tests use `FakeTranscriber`. Each phrase goes to whisper with the shop's item and customer names as a prompt.
-- Audio is kept in memory for one phrase and dropped right after speech-to-text. It is never written to the database or sent anywhere.
+- The audio of one phrase is held in memory, written to a temporary WAV file for whisper.cpp, and that file is deleted right after speech-to-text (`server/voice/transcriber.ts`; a process killed in between would leave it in the system temp folder). It never goes into the database or off the shop's server.
 - The same hold-to-talk on a reply's Edit screen turns the spoken text into the reply; Send sends exactly that text.
 - Voice works by tap too, not only by long press (the docs call long press an enhancement, and some firmware lets the OS claim it): the last list row `Say an update to everyone` and every voice screen take `tap = start talking`, tap again = done.
 
@@ -176,13 +180,14 @@ Requirements: Node.js 22.18+ (it runs the TypeScript server directly) and macOS,
 npm ci --ignore-scripts     # no package needs an install script (see "Dependencies")
 npm test                    # unit + HTTP tests, fake Telegram
 npm run sim-check           # boots the simulator headless and checks the app end to end
-npm run sim-orders          # orders: fixture week -> add-order card -> one tap -> order + confirmation
+npm run sim-orders          # orders: fixture week -> add-order card -> swipe to "Add order", tap -> order + confirmation
 npm run sim-batch           # one-to-many: voice "batch shipped" -> 9 customers -> preview -> Send / cancel (needs whisper.cpp, or --fake-stt)
 npm run measure             # matching: hand-labelled messages -> matching precision / recall (docs/probes/day4-matching.json)
 npm run sim-day             # one shop day, 18 messages, cleared from the glasses (needs whisper.cpp, or --fake-stt)
 npm run sim-live            # the simulator against the live server and the real bot (needs TTA_KEY, see "Live server")
 npm run probes              # platform probes, results in docs/probes/PROBES.md
 npm run demo                # everything local with the simulator window, fake Telegram, no credentials
+sh tools/public_export.sh ../tell-them-all-public   # a clean public copy in a new folder, then a check for names, ids, secrets (see "How this was built")
 ```
 
 Run it yourself:
@@ -247,11 +252,11 @@ What runs now (25 Nov 2026):
 | Voice | whisper.cpp v1.9.5 built on the VM (commit `d1be6fde`), model `ggml-small-q5_1.bin` (sha256 above), `STT_LANGUAGE=en` |
 | Webhook | `setWebhook` to `/telegram/webhook` with `secret_token`, `allowed_updates` = `message`, `business_connection`, `business_message`, `edited_business_message` |
 
-Checked on 25 Nov 2026:
+Checked by us on 25 Nov 2026 (our own log; nobody outside the team has verified these):
 - `GET /api/health` -> `{"ok":true}`; `/api/inbox` without the pairing key -> 401; a webhook POST without the secret -> 401.
 - `getWebhookInfo`: our URL, no `last_error_message`, 0 pending updates.
 - A webhook update with the secret and `/start` from a chat that does not exist: the server answered it through the real Bot API, and Telegram said `400 chat not found` (that chat id was made up on purpose, so nobody got a message). That checks the token, the outbound call and the error path.
-- Speech-to-text on the VM: the "batch shipped" WAV came back as `batch shipped.` through `POST /api/voice` (the glasses route) in 12.0 s with `en` and 21 s with `auto`. The VM's CPU is the cost here: the same model takes 1.2-1.9 s on an M4 (see "Measured").
+- Speech-to-text on the VM: the "batch shipped" WAV came back as `batch shipped.` through `POST /api/voice` (the glasses route) in 12.0 s with `en` and 21 s with `auto`. The VM's CPU is the cost here: the same model takes 0.9-1.8 s on an M4 (see "Measured").
 - `npm run sim-live`: the glasses app in the simulator paired with the live server and showed `No Telegram shop connected yet` (true at that moment: no Business account had connected the bot).
 
 Run the glasses side against it:
@@ -283,36 +288,44 @@ Not in these numbers: the swipes through all 9 messages and the swipe down to `S
 ## How this was built
 
 - **Before 23 Nov 2026 (no code).** Research and plans only, kept outside this repository: a reading of the contest rules and the Even Hub docs (18 Nov), SDK notes (18-19 Nov), a trend brief and a demand-research note (18-19 Nov), the idea write-up and four rounds of idea reviews (18-19 Nov), user notes ("who is the seller, what hurts", 19 Nov), a build plan (19 Nov), and one screenshot from simulator 0.9.5 that checked Cyrillic renders (18 Nov). None of these files is code, and none of them is in this repository.
-- **From 23 Nov 2026.** All code, tests, fixtures, scripts and screenshots in this repository were written from 23 Nov 2026 on, in this repository. The commit history is the record: `git log --format='%h %ad %s' --date=iso`.
-- The first twelve commits (68c2205 to b206f09) landed between 14:21 and 15:21 UTC on 23 Nov. Several of their messages say "Day 2", "Day 3" or "day4": those were stages of the build plan, not calendar days. Later commits use plain subjects. History is not rewritten.
+- **From 23 Nov 2026.** All code, tests, fixtures, scripts and screenshots in this repository were written from 23 Nov 2026 on. The record is the commit history of our working repository: `git log --format='%h %ad %s' --date=iso`.
+- The first twelve commits (68c2205 to b206f09) landed between 14:21 and 15:21 UTC on 23 Nov. Several of their messages say "Day 2", "Day 3" or "day4": those were stages of the build plan, not calendar days. Later commits use plain subjects. The working history is not rewritten.
+- **The public copy starts with one commit.** It is made by `tools/public_export.sh` from the tracked files of the working repository, without 16 stills of the live run (`devlog/live` 03-06, 08-12, 17-23) that show the Telegram names and chat ids of our own test accounts. Those stills are in the working history, so that history is not published; every working commit (hash, date, subject) is listed in `devlog/HISTORY.md` of the public copy instead, and `devlog/live/REMOVED.md` says what the missing stills showed. The export ends with a check for chat ids, account names, token-shaped strings, database and `.env` files.
 - Open-source dependencies are listed under "Dependencies".
 
 ## Data and privacy
 
 - The server stores every message of every chat the seller connects, both directions, with the customer's first name, username, Telegram chat id, orders and opt-outs. There is no retention limit or automatic deletion yet. Data stays in one SQLite file on the shop's own server.
 - The order confirmation tells the customer, in their language, that the chat is saved on the shop's server to handle the order, and that `STOP` stops updates.
-- Nothing is sent to a customer without a tap on the glasses, after the full text was on screen, and after a 5 s window to cancel. One exception: the shop bot answers a customer's own `/start` with one line (where updates come, and STOP). The seller can disconnect the bot at any time in Telegram.
+- Nothing is sent to a customer without a Send tap from the paired glasses app, after the app drew the full text, and after a 5 s window to cancel. The server checks the text the app says it showed; it cannot know that a person read it, and any client that holds the pairing key can tap (that is how scripted taps sent a message after STOP on 25 Nov). One exception to the tap: the shop bot answers a customer's own `/start` or `START` with one line. The seller can disconnect the bot at any time in Telegram.
+- After `STOP`, `/start` does not turn updates back on; only the word `START` does. The link in an order confirmation carries a random token, not the customer's Telegram chat id.
+- A customer's voice note, photo or file is never downloaded: the glasses only say that one came.
 - The glasses app talks to one origin only, the shop's server (`backendOrigin` in `tta.config.json`, the `app.json` whitelist, CORS on the server). It contains no API keys.
-- Microphone: used only while the wearer talks: holding the touchpad, or between two taps (on the list, to say an update; on Edit, to say a reply). The audio goes to the shop's own server, is turned into text there by whisper.cpp, and is dropped. It is never stored.
+- Microphone: used only while the wearer talks: holding the touchpad, or between two taps (on the list, to say an update; on Edit, to say a reply). The audio goes to the shop's own server and is turned into text there by whisper.cpp. It exists as a temporary file only while that runs and is then deleted; it is not kept.
 - Secrets come from environment variables. They are never logged and never committed.
 
 ## Limits (honest)
 
 - Built and tested in the simulator only. We have no G2 hardware, and the simulator does not reproduce BLE timing or the locked-phone lifecycle.
 - Simulator 0.9.5 does not draw the system exit dialog. It receives `shutDownPageContainer` and clears the display (see `docs/probes/PROBES.md`).
-- One live run through a real Telegram Business connection so far (25 Nov 2026, `devlog/LIVE_RUN_2026-11-25.md`): one seller account (our team, free Telegram, no Premium) and two customer accounts that are also our team, not strangers. The glasses side was the Even Hub simulator, not a G2. Every number in "Measured" and in the day run is still from `FakeBotApi`.
+- One live run through a real Telegram Business connection so far (25 Nov 2026, `devlog/LIVE_RUN_2026-11-25.md`): one seller account (our team, free Telegram, no Premium) and two customer accounts that are also our team, not strangers. The glasses side was the Even Hub simulator, not a G2, and the voice was a recorded macOS `say` file. After that run one message reached a customer who had said STOP, sent by scripted taps of our own checks (see the top of this page). Every number in "Measured" and in the day run is still from `FakeBotApi`.
+- Every voice in every run is a synthesized file (macOS `say`). No person has spoken to it yet, in any language.
 - The live server is one small shared VM on a demo origin (`sslip.io`), not a shop's own server. Speech-to-text there takes about 12 s per short phrase (2 vCPU, no GPU). It keeps running only as long as that VM does.
 - The store build's WebView origin is not known to us yet, so `ALLOWED_ORIGINS` on the live server lists only the local dev and simulator origins.
 - The microphone path is checked up to the server, not from a real G2. The simulator on this Mac has no input device, so `sim-batch` plays the microphone: it posts the fixture WAV (made with macOS `say`) as 100 ms PCM chunks to the same route the app uses. A real voice in a noisy studio will be harder than `say`.
 - Facts are fixed rules in English, with some Ukrainian and Russian. Anything else is refused, not guessed. Speech-to-text detects the language (`auto`), which is slower than a fixed language and may guess wrong on a very short phrase; only English `say` WAVs were run.
-- Speech-to-text is CPU-only in our build (no Metal), about 1.9 s per short phrase on an M4 with `auto` (1.2 s with a fixed language).
+- Speech-to-text is CPU-only in our build (no Metal), about 1.7-1.8 s per short phrase on an M4 with `auto` (0.9-1.2 s with a fixed language).
 - The Ukrainian vocative covers only the sure forms (-а, -я, -ія); other names are left out of the greeting.
 - Order detection uses rules: it reads one item per message, no quantities, and only the catalogue's aliases. Every match is a proposal that the seller confirms.
 - Prices go out exactly as the seller wrote them. Shipping times are translated only when they are plain numbers of days; anything else needs her own `daysUk` / `daysRu`, or the card asks her.
 - Tracking numbers are matched by first name or @username only; a courier list with surnames only is not matched (it is said back).
 - Daily questions use rules too. A word form that is not in the catalogue's list ("зелені вази") or a question without the usual words ("how much longer?") becomes a card for the seller, not a draft. Matching was measured on our own hand-labelled messages, not on a real shop's chats.
 - Emoji are removed from the glasses text because the firmware font has none. The messages that go out are unchanged.
-- No real shop has used it yet: the live run used our own accounts.
+- A message with two questions in it ("how much is the blue mug? and can you put a name on it?") gets a draft for the one the rules recognise; the card shows the customer's message on one line, so the second question can be cut off. She can see it on her phone, not on the card. Not fixed yet.
+- An update that already went out cannot be corrected or edited from the glasses; a correction is refused, and she fixes it from her phone.
+- Tracking numbers cannot be added from the glasses, only on the phone page or through the shop bot.
+- An update understands shipped, delay, sold out, back in stock, pickup closed, with names and catalogue items. "I'm ill, nothing ships this week" or "tell everyone in Germany" is refused, not guessed.
+- No real shop has used it yet, and we have no named seller: the live run used our own accounts.
 
 ## Dependencies
 

@@ -1,13 +1,13 @@
 {
   "simulator": "0.9.5",
   "sdk": "0.0.16",
-  "at": "2026-11-23T14:24:28.801Z",
+  "at": "2026-11-25T18:04:29.977Z",
   "list_down_then_click": [
     "[tta] click index=1 name=-",
-    "[EvenAppBridge] EvenHub event: {\"jsonData\":{\"containerID\":2,\"containerName\":\"actions\",\"currentSelectItemIndex\":1},\"listEvent\":{\"containerID\":2,\"containerName\":\"actions\",\"currentSelectItemIndex\":1}}",
+    "[EvenAppBridge] EvenHub event: {\"jsonData\":{\"containerID\":3,\"containerName\":\"actions\",\"currentSelectItemIndex\":1},\"listEvent\":{\"containerID\":3,\"containerName\":\"actions\",\"currentSelectItemIndex\":1}}",
     "[tta] screen=card card=2"
   ],
-  "cyrillic_card_lit": 4973,
+  "cyrillic_card_lit": 5061,
   "long_press_on_list_page": [
     "[EvenAppBridge] EvenHub event: {\"jsonData\":{\"eventType\":9},\"sysEvent\":{\"eventType\":9}}",
     "[tta] long_press",
@@ -15,14 +15,14 @@
     "[tta] long_press_release"
   ],
   "open_edit": [
-    "[tta] click index=1 name=-",
-    "[EvenAppBridge] EvenHub event: {\"jsonData\":{\"containerID\":2,\"containerName\":\"actions\",\"currentSelectItemIndex\":1},\"listEvent\":{\"containerID\":2,\"containerName\":\"actions\",\"currentSelectItemIndex\":1}}",
+    "[tta] click index=2 name=-",
+    "[EvenAppBridge] EvenHub event: {\"jsonData\":{\"containerID\":3,\"containerName\":\"actions\",\"currentSelectItemIndex\":2},\"listEvent\":{\"containerID\":3,\"containerName\":\"actions\",\"currentSelectItemIndex\":2}}",
     "[tta] screen=edit card=2"
   ],
   "mic_hold_1500ms": [
     "[EvenAppBridge] EvenHub event: {\"jsonData\":{\"eventType\":9},\"sysEvent\":{\"eventType\":9}}",
     "[tta] screen=edit card=2",
-    "[tta] mic on ok=false",
+    "[tta] mic on ok=false purpose=reply",
     "[tta] long_press",
     "[tta] screen=edit card=2",
     "[EvenAppBridge] EvenHub event: {\"jsonData\":{\"eventType\":10},\"sysEvent\":{\"eventType\":10}}",
@@ -30,14 +30,14 @@
   ],
   "mic_audio_event_lines": 0,
   "sim_audio_log": [
-    "[2026-11-23T14:24:35Z INFO  evenhub_simulator_lib::flutter] AudioControl AudioControl { is_open: true }",
-    "[2026-11-23T14:24:35Z ERROR evenhub_simulator_lib::flutter] AudioControl error: A backend-specific error has occurred: An unknown error unknown to the coreaudio-rs API occurred",
-    "[2026-11-23T14:24:35Z INFO  evenhub_simulator_lib::flutter] TextContainerUpgrade container_id=Some(1) content=Some(\"Edit reply to Олена\\n\\nMicrophone not available. Hold to try again, or edit on your "
+    "[2026-11-25T18:04:37Z INFO  evenhub_simulator_lib::flutter] AudioControl AudioControl { is_open: true }",
+    "[2026-11-25T18:04:37Z ERROR evenhub_simulator_lib::flutter] AudioControl error: A backend-specific error has occurred: An unknown error unknown to the coreaudio-rs API occurred",
+    "[2026-11-25T18:04:37Z INFO  evenhub_simulator_lib::flutter] RebuildPageContainer CreateStartUpPageContainer { container_total_num: Some(5), list_object: None, text_object: Some([TextContainerProperty "
   ],
   "audio_input_devices": [
     "ID                                   Name",
     "  --                                   ----",
-    "[2026-11-23T14:24:38Z ERROR evenhub_simulator_lib] No input devices available"
+    "[2026-11-25T18:04:40Z ERROR evenhub_simulator_lib] No input devices available"
   ],
   "double_back_twice": [
     "[tta] double_click",
@@ -45,13 +45,12 @@
     "[tta] screen=card card=2",
     "[tta] double_click",
     "[EvenAppBridge] EvenHub event: {\"jsonData\":{\"eventType\":3,\"eventSource\":1},\"sysEvent\":{\"eventType\":3,\"eventSource\":1}}",
-    "[tta] screen=inbox",
     "[tta] screen=inbox"
   ],
   "context_menu_open": [
     "[EvenAppBridge] EvenHub event: {\"jsonData\":{\"eventType\":4},\"sysEvent\":{\"eventType\":4}}"
   ],
-  "menu_lit_delta": -1249,
+  "menu_lit_delta": -3052,
   "context_menu_down_click": [
     "[tta] menu item=2",
     "[EvenAppBridge] EvenHub event: {\"jsonData\":{\"itemID\":2},\"menuItemClickEvent\":{\"itemID\":2}}",
@@ -63,7 +62,7 @@
     "[EvenAppBridge] EvenHub event: {\"jsonData\":{\"eventType\":3,\"eventSource\":1},\"sysEvent\":{\"eventType\":3,\"eventSource\":1}}",
     "[tta] screen=inbox",
     "[tta] click index=- name=-",
-    "[EvenAppBridge] EvenHub event: {\"jsonData\":{\"containerID\":2,\"containerName\":\"actions\"},\"listEvent\":{\"containerID\":2,\"containerName\":\"actions\"}}",
+    "[EvenAppBridge] EvenHub event: {\"jsonData\":{\"containerID\":3,\"containerName\":\"actions\"},\"listEvent\":{\"containerID\":3,\"containerName\":\"actions\"}}",
     "[tta] screen=card card=1"
   ],
   "restart_ready_line": "[tta] ready screen=card",

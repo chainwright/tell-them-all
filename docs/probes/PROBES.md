@@ -1,4 +1,4 @@
-# Simulator probes (23 Nov 2026)
+# Simulator probes (23 Nov 2026; run again on 25 Nov 2026 after the action rows changed)
 
 Simulator 0.9.5, SDK 0.0.16, macOS (arm64). Run with `npm run probes`. Raw observations are in `probes.json`, and the screenshots come from `GET /api/screenshot/glasses`.
 This page records only what the simulator showed. Hardware may differ, and nothing here has been checked on a G2.
@@ -11,7 +11,7 @@ This page records only what the simulator showed. Hardware may differ, and nothi
 | Long press | `long_press` / `long_press_release` arrive as `sysEvent` eventType 9 and 10, also while a list holds event capture. | `probe-03-edit-listening.png` |
 | Mic PCM | **Not verified.** This Mac has no audio input device. `--list-audio-input-devices` reports "No input devices available", the simulator logs "AudioControl error … coreaudio", and `audioControl(true)` returns `false`. No `audioEvent` arrived. The app now says "Microphone not available" and does not show a fake "Listening…". This needs a machine with a microphone, or the hardware. | `probe-04-edit-heard.png` |
 | textColor | Five distinct levels. Each row renders at a single alpha value: 0 → 131, 1 → 179, 2 → 197, 3 → 230, 4 → 255. Level 0 is visible in the simulator. The docs warn it may be near-invisible on hardware. | `probe-08-textcolor-levels.png` |
-| Contextual menu | `context_menu` raises an overlay on the left with only our two items (Refresh, Privacy). The simulator draws no system slots. It sends `FOREGROUND_ENTER` (4), then `down` + `click` sends `menuItemClickEvent {itemID: 2}`, then `FOREGROUND_EXIT` (5). | `probe-05-context-menu.png`, `probe-06-after-menu-pick.png` |
+| Contextual menu | `context_menu` raises an overlay on the left with only our two items (`Check for new messages`, `Privacy`). The simulator draws no system slots. It sends `FOREGROUND_ENTER` (4), then `down` + `click` sends `menuItemClickEvent {itemID: 2}`, then `FOREGROUND_EXIT` (5). | `probe-05-context-menu.png`, `probe-06-after-menu-pick.png` |
 | Restart keeps state | We opened a card, killed the simulator and started it again without `?reset=1`. The first frame came back on the same card ("ready screen=card"), from `localStorage`. | `probe-07-after-restart.png` |
 | Root double tap | The app calls `shutDownPageContainer(1)`, and the simulator logs `ShutDownPageContainer`. Simulator 0.9.5 **does not draw the system exit dialog**: the framebuffer goes blank (lit pixels 3454 → 0). `sim-check` therefore asserts the call, not the dialog. | `check-04-after-root-double-tap.png` |
 
@@ -25,5 +25,5 @@ This page records only what the simulator showed. Hardware may differ, and nothi
 Other notes:
 - Mic: still no input device, so `sim-batch` opens the app with `?mic=feed`. The app opens the voice session as usual and ignores the failed `audioControl(true)`, and the script posts the PCM for it. The server path is the one the glasses use. The part from the G2 mic to `audioEvent` is not tested.
 - Emoji: a customer's "paid ✅" drew ✅ as an empty box (not dropped, as the docs say for unknown glyphs). The app now strips emoji from glasses text (`day2-02-add-order-card.png` is after the fix).
-- The first frame is our own "Connecting to your shop server…" page, then the list once the server answers. The display is never black.
+- The first frame is our own "Connecting to your shop server…" page, then the list once the server answers. In these simulator runs we saw no black first frame. One still from our live run of 25 Nov 2026 (still 08) is a blank frame; we do not know the cause, so "never black" is not something we can claim.
 - Line height is about 27 px and the font is proportional. The card text, the draft and our 3-item action list fit on one screen.

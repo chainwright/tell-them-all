@@ -135,10 +135,11 @@ const MAIN_MENU: MenuItem[] = [
 
 export const PRIVACY_TEXT = [
   'Privacy',
-  'The server keeps chat messages only to build',
-  'your order list. Customers can reply STOP',
-  'to get no updates. Nothing is sent without',
-  'your tap. Disconnect the bot any time in',
+  'The shop server keeps every message of the chats',
+  'you connect, for your order list; no automatic',
+  'deletion yet. Customers can reply STOP to get no',
+  'updates. Nothing is sent without a Send tap.',
+  'Disconnect the bot any time in',
   'Telegram > Settings > Business > Chatbots.',
   '',
   'tap or double tap = back',
