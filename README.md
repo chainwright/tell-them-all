@@ -93,7 +93,8 @@ You send from your Telegram: "Hi Jonas, yes, the blue mug is in stock - 2 left. 
 - **Missing fact = her answer, never a guess.** No stock count, no price, a place that is not in her shipping list, no ship date for an open order, a question from someone with no order. The card says what is missing (`Norway is not in your shipping list - answer by voice`) and drafts nothing. She taps (or holds) and says the reply, sees the exact text, then `Send / Say it again / Later`.
 - **Asks again**: a customer who got an update and writes again ("any news?") gets `Anna asks again` / `You told Anna 14:02 (Resend sends it again): "Hi Anna, your blue mug shipped today!"` / `Resend to Anna`. If the order shipped after she was told something else, the card offers the newer answer (`Send update to Tom`). If the question came before the update went out, the card says the update answered it, and `Done` is the first choice.
 - **Off-list**: anything else ("can you make a custom mug?", "my mug arrived broken") is an exception card: `Answer by voice / Later / Done, no reply`. A problem report never gets an automatic answer.
-- "Thanks!", "ok", "Дякую", a thumbs up: no card. STOP: no card, and no more updates.
+- **A yes to her own question is never dropped.** The stock answer ends with "Shall I keep one for you?". "Sure!", "ok", "так, будь ласка", "да" as the next message makes a reserve card: `Add to orders: blue mug` / `Yes to your "Shall I keep one for you?"`, and one tap puts the mug on the order list (not paid), takes one off the stock count and tells the customer. A yes to any other question of hers ("Shall I tell you when it's back?") is a card for her to answer.
+- "Thanks!", "ok", "Дякую", a thumbs up with no question of hers before it: no card. STOP: no card, and no more updates.
 - Facts change: a sent "blue mugs sold out" updates the stock sheet, and open cards are answered again, so no card still says "2 left".
 
 ### Language

@@ -3,7 +3,7 @@ import type { TgMessage, TgUpdate } from './telegram/types.ts'
 import type { Answerer, Triage } from './answers.ts'
 import { attachTracking } from './tracking.ts'
 import { greet, langFor, langOf, vocativeUk, type Lang } from './lang.ts'
-import { localName, type CatalogueItem } from './orders.ts'
+import { localName, normalize, type CatalogueItem } from './orders.ts'
 
 export interface OrderSignal {
   item: string
@@ -30,7 +30,7 @@ export interface IngestResult {
   cardId?: number
   /** A message the shop bot sends back (to the seller, after she sent tracking numbers). */
   reply?: { chatId: number; text: string }
-  /** What the message was taken for: 'order', 'ack', 'stop', or `${cardKind}:${topic}` ("answer:stock"). */
+  /** What the message was taken for: 'order', 'reserve', 'ack', 'stop', or `${cardKind}:${topic}` ("answer:stock"). */
   intent?: string
 }
 
@@ -45,6 +45,37 @@ export function isStop(text: string): boolean {
 
 export function messageText(m: TgMessage): string {
   return (m.text ?? m.caption ?? '').trim()
+}
+
+// "Sure!", "ok", "yes please", "так", "да": a yes to a question we asked. A "no" anywhere is not a yes.
+const YES = / (yes|yeah|yep|yup|sure|ok|okay|please|definitely|absolutely|of course|go ahead|так|да|ага|звісно|авжеж|конечно|давай|давайте|будь ласка|пожалуйста|хочу|відкладіть|отложите) /
+const NO = / (no|not|nope|don'?t|dont|nah|ні|нет|не) /
+const KEEP_OFFER = /(shall i keep one for you|відкласти для вас|отложить для вас)\?\s*$/i
+const REPLY_TO_OURS_S = 24 * 3600
+
+export function saysYes(text: string): boolean {
+  const t = normalize(text)
+  return t.trim().split(' ').length <= 6 && YES.test(t) && !NO.test(t)
+}
+
+/**
+ * The question we asked last, if the customer's new message is the very next thing in the chat:
+ * our last message went out within 24 h, ends with "?", and nothing came in between.
+ */
+function ourOpenQuestion(db: Db, chatId: number, messageRowId: number, dateS: number): string | undefined {
+  const prev = db
+    .prepare(`SELECT direction, text, date FROM messages WHERE chat_id = ? AND id < ? ORDER BY id DESC LIMIT 1`)
+    .get(chatId, messageRowId) as { direction: string; text: string; date: number } | undefined
+  if (!prev || prev.direction !== 'out' || dateS - prev.date > REPLY_TO_OURS_S || !/\?\s*$/.test(prev.text)) return undefined
+  return prev.text
+}
+
+/** The item our own message was about ("…the blue mug is in stock - 2 left. Shall I keep one for you?"). */
+function itemIn(catalogue: CatalogueItem[], text: string): string | undefined {
+  const t = normalize(text)
+  const pairs = catalogue.flatMap((c) => [c.name, c.uk, c.ru, ...c.aliases].filter((a): a is string => Boolean(a)).map((a) => ({ name: c.name, alias: normalize(a) })))
+  pairs.sort((a, b) => b.alias.length - a.alias.length)
+  return pairs.find((p) => t.includes(p.alias))?.name
 }
 
 /** Plain, short default reply (no promise of a time). It is a draft: nothing goes out without a tap. */
@@ -165,6 +196,25 @@ function ingestBusinessMessage(db: Db, m: TgMessage, opts: IngestOptions): Inges
     const item = localName(opts.catalogue ?? [], signal.item, lang)
     const cardId = upsertOrderCard(db, chatId, messageRowId, firstName, text, signal, opts.botUsername ?? 'your_shop_bot', now, lang, item)
     return { kind: 'incoming', cardId: cardId || undefined, intent: 'order' }
+  }
+
+  // A yes to a question we asked ("Shall I keep one for you?" -> "Sure!") is never dropped as a
+  // thank-you: a keep offer becomes a reserve card (the item on the order list, not paid, one off
+  // the stock count, the customer told); a yes to any other question of ours goes to the seller.
+  const ours = ourOpenQuestion(db, chatId, messageRowId, m.date)
+  if (ours && saysYes(text)) {
+    const question = (/([^.!?]*\?)\s*$/.exec(ours)?.[1] ?? ours).trim()
+    const offered = KEEP_OFFER.test(ours) ? itemIn(opts.catalogue ?? [], ours) : undefined
+    if (offered) {
+      const lang = langFor(db, chatId, [text, ...recent].join(' '))
+      const cardId = upsertOrderCard(db, chatId, messageRowId, firstName, text, { item: offered, paid: false }, opts.botUsername ?? 'your_shop_bot', now, lang, localName(opts.catalogue ?? [], offered, lang))
+      if (cardId) {
+        db.prepare(`UPDATE cards SET fact_line = ? WHERE id = ?`).run(`Yes to your "${question}"`, cardId)
+        return { kind: 'incoming', cardId, intent: 'reserve' }
+      }
+    }
+    const cardId = upsertQuestionCard(db, chatId, messageRowId, text, { kind: 'exception', topic: 'other', draft: '', missing: `Says yes to your "${question}"` }, now)
+    return { kind: 'incoming', cardId, intent: 'exception:other' }
   }
 
   if (opts.answer) {
