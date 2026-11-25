@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import type { Db } from './db.ts'
 import type { BotApi } from './telegram/botApi.ts'
 import { TelegramApiError } from './telegram/botApi.ts'
-import { reachFor } from './reach.ts'
+import { cardReach } from './reach.ts'
 import { CANCEL_WINDOW_MS, type ActionRequest, type ActionResponse, type Card, type CardKind, type CardStatus, type Topic } from '../shared/types.ts'
 
 interface CardRow {
@@ -27,8 +27,8 @@ interface CardRow {
 }
 
 function toCard(db: Db, row: CardRow, nowS: number, nowMs: number): Card {
-  // A reminder is told from the seller's phone, never sent from here (they said STOP, or can't be reached).
-  const reach = row.kind === 'remind' ? { channel: 'phone' as const, note: 'tell from your phone' } : reachFor(db, row.chat_id, nowS, 'reply')
+  // A reminder is told from the seller's phone, never sent from here; after STOP nothing automated goes out.
+  const reach = cardReach(db, { kind: row.kind, chatId: row.chat_id, askedAt: row.asked_at ?? undefined }, nowS)
   return {
     id: row.id,
     kind: row.kind,
@@ -192,7 +192,7 @@ export class CardService {
       return { ok: false, stale: true, message: `${who}'s reply changed - look again`, card }
     }
     const stopped = Boolean(this.db.prepare(`SELECT 1 FROM optouts WHERE chat_id = ?`).get(card.chatId))
-    const reach = card.kind === 'remind' ? { channel: 'phone' as const, note: 'tell from your phone' } : reachFor(this.db, card.chatId, Math.floor(this.now() / 1000), 'reply')
+    const reach = cardReach(this.db, card, Math.floor(this.now() / 1000))
     const message = req.action === 'send' || (!stopped && reach.channel !== 'phone')
     if (req.action === 'send' && !text.trim()) return { ok: false, message: `Nothing to send yet: answer ${who} by voice`, card }
     if (req.action === 'send' && reach.channel === 'phone') {
@@ -290,9 +290,9 @@ export class CardService {
       if (direct?.quiet) return finish('done', true, `${prefix}Not sent: ${card.customer} - ${card.channelNote}`)
     }
 
-    const reach = reachFor(this.db, card.chatId, nowS, 'reply')
+    const reach = cardReach(this.db, card, nowS)
     if (reach.channel === 'phone') {
-      // The 24 h window closed while it waited. Nothing went out.
+      // The 24 h window closed, or the customer said STOP, while it waited. Nothing went out.
       return finish(action === 'add_order' ? 'done' : 'later', false, `${prefix}Not sent: ${card.customer} - ${reach.note}. Reply from your phone.`)
     }
 

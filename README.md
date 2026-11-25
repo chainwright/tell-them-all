@@ -39,7 +39,7 @@ Telegram (customers) ──> shop's Business bot ──> Tell-them-all server (N
 | `bot` | Otherwise, if the customer opened the shop bot through the link in the order confirmation | `sendMessage` from the shop bot |
 | `phone` | Neither | Not sent. The card names the person and the reason ("can't message from here (no message from them in 24 h)"), and a "tell from your phone" card with the exact text is put in the list, so nobody is dropped or counted as told silently |
 
-A customer who replies `STOP` gets no automated updates on any channel. A direct reply to their own question is still allowed.
+A customer who replies `STOP` (just that word, or `стоп` / `unsubscribe`) gets no update on any channel, and nothing else that is not an answer to them: no resend of an earlier update (an ask-again card loses its `Resend`), no order confirmation, no reply to a question they asked before the STOP. Those cards say `Said STOP, so nothing goes out from here` and leave it to the seller's phone. A question they send after STOP can still be answered from the glasses. STOP stays STOP: opening the bot again (`/start`) changes nothing, and the bot answers `You said STOP on 25 Nov … To get them again, send START.` Only the word `START` turns updates back on.
 
 ### Orders from the chats
 

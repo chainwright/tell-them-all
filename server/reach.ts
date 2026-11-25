@@ -74,3 +74,19 @@ export function splitLine(split: RecipientSplit): string {
   if (split.phone.length) parts.push(`${split.phone.length} you tell from your phone`)
   return parts.length === 1 && !split.phone.length ? `All ${parts[0]}` : parts.join(', ')
 }
+
+/**
+ * How the seller's reply on one card can go out. On top of `reachFor`:
+ *  - a reminder is told from her phone, never sent from here;
+ *  - after STOP nothing automated goes out: not the resend of an update (ask-again), not an order
+ *    confirmation, and not an answer to a question the customer asked before they said STOP.
+ *    Only a question they asked after it can still be answered from here.
+ */
+export function cardReach(db: Db, card: { kind: string; chatId: number; askedAt?: number }, nowS: number): Reach {
+  if (card.kind === 'remind') return { channel: 'phone', note: 'tell from your phone' }
+  const stop = (db.prepare(`SELECT at FROM optouts WHERE chat_id = ?`).get(card.chatId) as { at: number } | undefined)?.at
+  if (stop !== undefined && (card.kind === 'ask_again' || card.kind === 'add_order' || card.askedAt === undefined || card.askedAt <= stop)) {
+    return { channel: 'phone', note: 'said STOP, so nothing goes out from here' }
+  }
+  return reachFor(db, card.chatId, nowS, 'reply')
+}

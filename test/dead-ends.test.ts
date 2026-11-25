@@ -375,3 +375,68 @@ test('fan-out: a definite refusal (403) is "Not sent" with a tell-from-phone car
   assert.deepEqual(listInbox(b.db).filter((c) => c.chatId === r0.chatId && c.kind === 'remind').map((c) => c.status), ['unknown'])
   after.stop()
 })
+
+// ---- P1: STOP stays STOP ----
+
+import { reachFor } from '../server/reach.ts'
+import { botStart } from '../server/dayfixture.ts'
+
+const nowS = () => Math.floor(Date.now() / 1000)
+const botSays = (s: Shop, chat: number, name: string, text: string) =>
+  handleUpdate(s.db, { update_id: 7, message: { message_id: 800000 + nextAction++, date: nowS(), chat: { id: chat, type: 'private', first_name: name }, from: { id: chat, first_name: name }, text } }, s.ingest)
+
+test('/start after STOP does not switch updates back on; the bot says how (START), and START does it', async () => {
+  const s = await shop()
+  assert.notEqual(reachFor(s.db, 1, nowS(), 'update').channel, 'phone')
+  assert.equal(say(s, 1, 'STOP').r.kind, 'stop')
+  assert.equal(reachFor(s.db, 1, nowS(), 'update').note, 'said STOP')
+  // The Start button, or the order link opened again: still STOP.
+  const again = handleUpdate(s.db, botStart(1, 'Anna', nowS()), s.ingest)
+  assert.equal(again.kind, 'bot_start')
+  assert.equal(reachFor(s.db, 1, nowS(), 'update').note, 'said STOP', 'still opted out')
+  assert.match(again.reply?.text ?? '', /You said STOP/)
+  assert.match(again.reply?.text ?? '', /send START/i)
+  // She asks for them in words: on again, and told so.
+  const on = botSays(s, 1, 'Anna', 'Start')
+  assert.notEqual(reachFor(s.db, 1, nowS(), 'update').channel, 'phone', 'updates reach her again')
+  assert.match(on.reply?.text ?? '', /Updates are on again/)
+  // In her language.
+  say(s, 3, 'STOP')
+  assert.match(handleUpdate(s.db, botStart(3, 'Олена', nowS()), s.ingest).reply?.text ?? '', /Ви написали STOP.*START/)
+})
+
+test('after STOP an ask-again card has no Resend and a send is refused, also when STOP comes inside the 5 s window', async () => {
+  const s = await shop({ updates: ['the kiln broke, orders ship Monday'] })
+  const { c } = say(s, 1, 'Hi, any news on my order?')
+  assert.equal(c?.kind, 'ask_again')
+  assert.match(cardChoices(c!)[0].label, /^Resend to Anna/)
+  // STOP inside the cancel window: the resend does not go out.
+  const svc = new CardService({ db: s.db, bot: s.bot, windowMs: 40 })
+  const before = s.bot.sent.length
+  const accepted = await svc.act(c!.id, { action: 'send', clientActionId: 'stop-in-window', shown: c!.draft })
+  assert.equal(accepted.card?.status, 'scheduled')
+  say(s, 1, 'STOP')
+  await new Promise((r) => setTimeout(r, 90))
+  await svc.settle(c!.id)
+  assert.equal(s.bot.sent.length, before, 'nothing went out')
+  // The card now has no Send at all, and says why.
+  const card = getCard(s.db, c!.id)!
+  assert.equal(card.channel, 'phone')
+  assert.match(card.channelNote, /said STOP/)
+  assert.deepEqual(cardChoices(card).map((x) => x.label), ['Done, told from phone', 'Later'])
+  const refused = await svc.act(card.id, { action: 'send', clientActionId: 'stop-resend', shown: card.draft })
+  assert.equal(refused.ok, false)
+  assert.equal(s.bot.sent.length, before)
+  svc.stop()
+})
+
+test('STOP: a question asked before it gets no reply from here; a question asked after it still can', async () => {
+  const s = await shop()
+  const early = say(s, 2, 'Is the blue mug still available?')
+  say(s, 2, 'STOP')
+  assert.equal(getCard(s.db, early.c!.id)!.channel, 'phone')
+  assert.equal((await send(s, early.c!.id)).ok, false)
+  const late = say(s, 2, 'Sorry, one more: how much is the green vase?')
+  assert.equal(getCard(s.db, late.c!.id)!.channel, 'chat')
+  assert.equal((await send(s, late.c!.id)).ok, true, 'her own new question is answered')
+})

@@ -26,7 +26,7 @@ export interface IngestOptions {
 }
 
 export interface IngestResult {
-  kind: 'connection' | 'incoming' | 'outgoing' | 'edited' | 'bot_start' | 'stop' | 'ignored' | 'tracking'
+  kind: 'connection' | 'incoming' | 'outgoing' | 'edited' | 'bot_start' | 'stop' | 'start' | 'ignored' | 'tracking'
   cardId?: number
   /** A message the shop bot sends back (to the seller, after she sent tracking numbers). */
   reply?: { chatId: number; text: string }
@@ -41,6 +41,35 @@ const STOP_RE = /^\s*(stop|стоп|unsubscribe)\s*[.!]?\s*$/i
 
 export function isStop(text: string): boolean {
   return STOP_RE.test(text)
+}
+
+// Asking for updates again takes the word itself. Telegram's "/start" (the Start button, the
+// order link opened again) is not that: after STOP it changes nothing.
+const START_RE = /^\s*(start|старт|subscribe)\s*[.!]?\s*$/i
+
+export function isStart(text: string): boolean {
+  return START_RE.test(text)
+}
+
+function stoppedAt(db: Db, chatId: number): number | undefined {
+  return (db.prepare(`SELECT at FROM optouts WHERE chat_id = ?`).get(chatId) as { at: number } | undefined)?.at
+}
+
+const dayOf = (atS: number, lang: Lang) =>
+  new Date(atS * 1000).toLocaleDateString(lang === 'uk' ? 'uk-UA' : lang === 'ru' ? 'ru-RU' : 'en-GB', { day: 'numeric', month: lang === 'en' ? 'short' : 'long', timeZone: 'UTC' })
+
+/** The shop bot's answer to /start from someone who said STOP: nothing changed, and how to change it. */
+export function stillStoppedText(lang: Lang, atS: number): string {
+  const d = dayOf(atS, lang)
+  if (lang === 'uk') return `Ви написали STOP ${d}, тому новини від магазину сюди не приходять. Щоб отримувати їх знову, напишіть START.`
+  if (lang === 'ru') return `Вы написали STOP ${d}, поэтому новости от магазина сюда не приходят. Чтобы получать их снова, напишите START.`
+  return `You said STOP on ${d}, so no updates come from this shop. To get them again, send START.`
+}
+
+export function updatesOnText(lang: Lang): string {
+  if (lang === 'uk') return 'Новини знову ввімкнено. Напишіть STOP, щоб їх не отримувати.'
+  if (lang === 'ru') return 'Новости снова включены. Напишите STOP, чтобы их не получать.'
+  return 'Updates are on again. Reply STOP to get none.'
 }
 
 export function messageText(m: TgMessage): string {
@@ -192,8 +221,13 @@ function ingestBusinessMessage(db: Db, m: TgMessage, opts: IngestOptions): Inges
   db.prepare(`UPDATE chats SET last_in_at = ? WHERE chat_id = ?`).run(m.date, chatId)
 
   if (isStop(text)) {
-    db.prepare(`INSERT OR IGNORE INTO optouts (chat_id, at) VALUES (?, ?)`).run(chatId, now)
+    // Dated by the message itself: what she asked before it and after it is told apart by that.
+    db.prepare(`INSERT OR IGNORE INTO optouts (chat_id, at) VALUES (?, ?)`).run(chatId, m.date)
     return { kind: 'stop', intent: 'stop' }
+  }
+  if (isStart(text) && stoppedAt(db, chatId) !== undefined) {
+    db.prepare(`DELETE FROM optouts WHERE chat_id = ?`).run(chatId)
+    return { kind: 'start', intent: 'start' }
   }
   // A voice note, photo or sticker with no text can't be read here, but the customer is waiting
   // all the same: one card per chat says what came and sends the seller to her phone.
@@ -406,19 +440,25 @@ function ingestBotMessage(db: Db, m: TgMessage, opts: IngestOptions = {}): Inges
     const r = attachTracking(db, text, opts.fanouts, now)
     return { kind: 'tracking' as IngestResult['kind'], reply: { chatId, text: r.summary } }
   }
+  const theirs = () => (db.prepare(`SELECT text FROM messages WHERE chat_id = ? AND direction = 'in' ORDER BY id DESC LIMIT 5`).all(chatId) as Array<{ text: string }>).map((r) => r.text).join(' ')
   const start = /^\/start(?:\s+(\S+))?/.exec(text)
   if (start) {
     db.prepare(
       `INSERT INTO bot_subscribers (chat_id, started_at, start_payload) VALUES (?, ?, ?)
        ON CONFLICT(chat_id) DO UPDATE SET start_payload = excluded.start_payload`,
     ).run(chatId, now, start[1] ?? null)
-    db.prepare(`DELETE FROM optouts WHERE chat_id = ?`).run(chatId)
-    const theirs = (db.prepare(`SELECT text FROM messages WHERE chat_id = ? AND direction = 'in' ORDER BY id DESC LIMIT 5`).all(chatId) as Array<{ text: string }>).map((r) => r.text).join(' ')
-    return { kind: 'bot_start', reply: { chatId, text: welcomeText(langFor(db, chatId, theirs)) } }
+    // STOP stays STOP: opening the bot again does not opt anyone back in. The answer says so, and how to.
+    const stop = stoppedAt(db, chatId)
+    const lang = langFor(db, chatId, theirs())
+    return { kind: 'bot_start', reply: { chatId, text: stop === undefined ? welcomeText(lang) : stillStoppedText(lang, stop) } }
   }
   if (isStop(text)) {
-    db.prepare(`INSERT OR IGNORE INTO optouts (chat_id, at) VALUES (?, ?)`).run(chatId, now)
+    db.prepare(`INSERT OR IGNORE INTO optouts (chat_id, at) VALUES (?, ?)`).run(chatId, m.date)
     return { kind: 'stop' }
+  }
+  if (isStart(text) && stoppedAt(db, chatId) !== undefined) {
+    db.prepare(`DELETE FROM optouts WHERE chat_id = ?`).run(chatId)
+    return { kind: 'start', reply: { chatId, text: updatesOnText(langFor(db, chatId, theirs())) } }
   }
   db.prepare(`INSERT OR IGNORE INTO messages (chat_id, tg_message_id, direction, via, text, date) VALUES (?, ?, 'in', 'bot', ?, ?)`).run(
     chatId,
