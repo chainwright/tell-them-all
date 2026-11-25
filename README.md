@@ -5,6 +5,8 @@ For one-person shops that sell through Telegram. Say one phrase on Even Realitie
 Entry for the Even Realities "Heads Up" hackathon (DoraHacks, 23–29 Nov 2026). Track 01 Messaging & News, plus Best Telegram integration.
 Author: Elite Product LLC.
 
+**Live server:** `https://tellthemall.149-248-46-73.sslip.io` with the real shop bot [@TellThemAllDemoBot](https://t.me/TellThemAllDemoBot) (webhook set, 25 Nov 2026). Send `/start` to the bot and the server answers with one line on where updates come and how STOP works (checked up to Telegram's API; the first answer to a real account is step 1 of the test below). The glasses side runs in the Even Hub simulator against that server (`npm run sim-live`, see "Live server"). The two-customer test through a real Telegram Business account is in `devlog/REAL_BOT_TEST.md`.
+
 ## How it works
 
 ```
@@ -173,6 +175,7 @@ npm run sim-orders          # orders: fixture week -> add-order card -> one tap 
 npm run sim-batch           # one-to-many: voice "batch shipped" -> 9 customers -> preview -> Send / cancel (needs whisper.cpp, or --fake-stt)
 npm run measure             # matching: hand-labelled messages -> matching precision / recall (docs/probes/day4-matching.json)
 npm run sim-day             # one shop day, 18 messages, cleared from the glasses (needs whisper.cpp, or --fake-stt)
+npm run sim-live            # the simulator against the live server and the real bot (needs TTA_KEY, see "Live server")
 npm run probes              # platform probes, results in docs/probes/PROBES.md
 npm run demo                # everything local with the simulator window, fake Telegram, no credentials
 ```
@@ -210,7 +213,7 @@ curl -X POST http://127.0.0.1:8787/dev/fact -d '{"text":"batch shipped"}'   # sa
 | `STT_LANGUAGE` | Language for speech-to-text: `auto` (default), `en`, `uk` or `ru`; the seller's setting from the phone page (`POST /api/settings`) wins |
 | `WHISPER_THREADS` | CPU threads for whisper (default 4) |
 
-The seller connects the bot in Telegram > Settings > Telegram Business > Chatbots. Telegram dropped the Premium requirement for Business bots in Bot API 10.0.
+Business Mode has to be on for the bot first (@BotFather > the bot > Bot Settings > Business Mode; `getMe` then says `can_connect_to_business: true`). The seller connects the bot in Telegram > Settings > Telegram Business > Chatbots. Telegram dropped the Premium requirement for Business bots in Bot API 10.0.
 
 ### Backend domain (store build)
 
@@ -218,13 +221,44 @@ The glasses app talks to one origin only. It is set once in `tta.config.json`:
 
 | Key | Value | Used by |
 |---|---|---|
-| `backendOrigin` | `https://tellthemall.automate-ai.live` | `app/app.json` network whitelist (`npm run manifest` writes it), the default server address of `npm run build`, and the server's `PUBLIC_URL` |
+| `backendOrigin` | `https://tellthemall.149-248-46-73.sslip.io` (the live server) | `app/app.json` network whitelist (`npm run manifest` writes it), the default server address of `npm run build`, the default target of `npm run sim-live`, and the server's `PUBLIC_URL` |
 | `devBackendOrigin` | `http://127.0.0.1:8787` | `npm run dev`, the simulator scripts |
 
 - The Even Hub rules want full HTTPS origins with no wildcards and no paths; `npm test` checks the config and that `app/app.json` whitelists exactly `backendOrigin`.
 - The server refuses to start with a real `TELEGRAM_BOT_TOKEN` unless `PUBLIC_URL` is that HTTPS origin (Telegram's webhook needs HTTPS too). TLS is terminated in front of the Node server (any reverse proxy).
 - In the store build the phone page shows the server address read-only: it can only be the whitelisted one.
-- The domain is not live yet: pointing it at a running server is the owner's step (see "Limits").
+- The origin is an `sslip.io` name (it resolves to the server's IP, so Let's Encrypt can issue a certificate without a domain of our own). Moving to a shop's own domain = change `backendOrigin`, `npm run manifest`, point the domain at the server, set `PUBLIC_URL`, register the webhook again.
+
+### Live server (real Telegram bot)
+
+What runs now (25 Nov 2026):
+
+| Part | Value |
+|---|---|
+| Host | One Vultr VM (2 vCPU Skylake, 4 GB, Ubuntu 24.04), shared with another demo of ours |
+| TLS | Caddy in front, Let's Encrypt certificate for `tellthemall.149-248-46-73.sslip.io`, proxy to Node on `127.0.0.1:8787` |
+| Server | Node 24.22.3 (official tarball, sha256 checked), `node server/main.ts` as a systemd service under its own user, data in one SQLite file |
+| Env | `TELEGRAM_BOT_TOKEN`, `WEBHOOK_SECRET`, `APP_KEY`, `PUBLIC_URL`, `BOT_USERNAME=TellThemAllDemoBot` in a root-only env file; the demo shop's `fixtures/catalogue.demo.json` and `fixtures/shop.demo.json` as her lists |
+| Voice | whisper.cpp v1.9.5 built on the VM (commit `d1be6fde`), model `ggml-small-q5_1.bin` (sha256 above), `STT_LANGUAGE=en` |
+| Webhook | `setWebhook` to `/telegram/webhook` with `secret_token`, `allowed_updates` = `message`, `business_connection`, `business_message`, `edited_business_message` |
+
+Checked on 25 Nov 2026:
+- `GET /api/health` -> `{"ok":true}`; `/api/inbox` without the pairing key -> 401; a webhook POST without the secret -> 401.
+- `getWebhookInfo`: our URL, no `last_error_message`, 0 pending updates.
+- A webhook update with the secret and `/start` from a chat that does not exist: the server answered it through the real Bot API, and Telegram said `400 chat not found` (that chat id was made up on purpose, so nobody got a message). That checks the token, the outbound call and the error path.
+- Speech-to-text on the VM: the "batch shipped" WAV came back as `batch shipped.` through `POST /api/voice` (the glasses route) in 12.0 s with `en` and 21 s with `auto`. The VM's CPU is the cost here: the same model takes 1.2-1.9 s on an M4 (see "Measured").
+- `npm run sim-live`: the glasses app in the simulator paired with the live server and showed `No Telegram shop connected yet` (true at that moment: no Business account had connected the bot).
+
+Run the glasses side against it:
+
+```bash
+TTA_KEY=<the server's APP_KEY> npm run sim-live      # simulator window -> local relay -> live server
+curl -X POST 127.0.0.1:8788/ctl/input -d '{"action":"click"}'                 # tap (up, down, double_click, ...)
+curl -X POST 127.0.0.1:8788/ctl/say -d '{"wav":"fixtures/voice/batch_shipped.wav"}'   # the "microphone"
+curl '127.0.0.1:8788/ctl/shot?out=docs/probes/tmp/live.png'                  # what the glasses show
+```
+
+The relay adds the pairing key, which on a phone the seller types into the phone page once; the simulator has no phone page to type into and no microphone, so `/ctl/say` feeds a WAV into the voice session the app opened, through the same route the G2 microphone uses.
 
 ## Measured (simulator, fake Telegram)
 
@@ -261,8 +295,9 @@ Not in these numbers: the swipes through all 9 messages and the "Send to 8?" que
 
 - Built and tested in the simulator only. We have no G2 hardware, and the simulator does not reproduce BLE timing or the locked-phone lifecycle.
 - Simulator 0.9.5 does not draw the system exit dialog. It receives `shutDownPageContainer` and clears the display (see `docs/probes/PROBES.md`).
-- No real Telegram traffic yet: everything runs against `FakeBotApi` until a bot token and test accounts exist.
-- The backend domain in `tta.config.json` (`https://tellthemall.automate-ai.live`) is configured but not live: it needs DNS, a server and TLS before a store build can reach it.
+- The live server is connected to the real bot (webhook set and checked, one real Bot API call made), but no customer message has gone through a real Telegram Business connection yet: that needs a seller account and two customer accounts (`devlog/REAL_BOT_TEST.md`). Every number in "Measured" and in the day run is from `FakeBotApi`.
+- The live server is one small shared VM on a demo origin (`sslip.io`), not a shop's own server. Speech-to-text there takes about 12 s per short phrase (2 vCPU, no GPU). It keeps running only as long as that VM does.
+- The store build's WebView origin is not known to us yet, so `ALLOWED_ORIGINS` on the live server lists only the local dev and simulator origins.
 - The microphone path is checked up to the server, not from a real G2. The simulator on this Mac has no input device, so `sim-batch` plays the microphone: it posts the fixture WAV (made with macOS `say`) as 100 ms PCM chunks to the same route the app uses. A real voice in a noisy studio will be harder than `say`.
 - Facts are fixed rules in English, with some Ukrainian and Russian. Anything else is refused, not guessed. Speech-to-text detects the language (`auto`), which is slower than a fixed language and may guess wrong on a very short phrase; only English `say` WAVs were run.
 - Speech-to-text is CPU-only in our build (no Metal), about 1.9 s per short phrase on an M4 with `auto` (1.2 s with a fixed language).

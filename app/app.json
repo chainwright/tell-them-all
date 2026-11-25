@@ -11,7 +11,7 @@
       "name": "network",
       "desc": "Talks to the shop's own Tell-them-all server, which holds the Telegram connection. No other domain is contacted.",
       "whitelist": [
-        "https://tellthemall.automate-ai.live"
+        "https://tellthemall.149-248-46-73.sslip.io"
       ]
     },
     {

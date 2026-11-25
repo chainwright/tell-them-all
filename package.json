@@ -25,6 +25,7 @@
     "build-whisper": "sh scripts/build-whisper.sh",
     "measure": "node scripts/measure-matching.ts",
     "sim-day": "node scripts/sim-day.ts",
+    "sim-live": "node scripts/sim-live.ts",
     "manifest": "node scripts/manifest.ts"
   },
   "dependencies": {
