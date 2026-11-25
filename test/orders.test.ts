@@ -77,7 +77,8 @@ test('order confirmation: deep link, privacy line, STOP; nobody dropped silently
   const anna = bot.sent.find((m) => m.chat_id === 7101)!
   assert.equal(anna.business_connection_id, 'bc-demo-shop')
   assert.match(anna.text, /Your order is noted: blue mug/)
-  assert.match(anna.text, /t\.me\/demo_shop_bot\?start=c7101/)
+  assert.match(anna.text, /t\.me\/demo_shop_bot\?start=[A-Za-z0-9_-]{16}(?![A-Za-z0-9_-])/)
+  assert.doesNotMatch(anna.text, /7101/, 'the link does not carry the chat id')
   assert.match(anna.text, /Our chat is saved on the shop's server to handle your order/)
   assert.match(anna.text, /reply STOP/)
   assert.match(results.Lena, /Not sent: Lena - can't message from here \(no message from them in 24 h\)/)

@@ -34,7 +34,7 @@ try {
   L.savePng(await L.screenshot(), 'docs/probes/day2-03-order-added.png')
   const sent = be.bot.sent
   check('one confirmation sent through the business chat', sent.length === 1 && sent[0].business_connection_id === 'bc-demo-shop', sent[0]?.text)
-  check('confirmation carries the deep link and STOP', /start=c7101/.test(sent[0]?.text ?? '') && /STOP/.test(sent[0]?.text ?? ''))
+  check('confirmation carries the deep link (a random token, not the chat id) and STOP', /\?start=[A-Za-z0-9_-]{16}/.test(sent[0]?.text ?? '') && !/7101/.test(sent[0]?.text ?? '') && /STOP/.test(sent[0]?.text ?? ''))
   const orders = (await (await fetch(`${be.base}/api/orders`)).json()) as { orders: Array<{ customer: string; item: string; paid: boolean }>; split: string }
   check('order list has Anna: blue mug, paid', orders.orders.length === 1 && orders.orders[0].item === 'blue mug' && orders.orders[0].paid, orders.split)
   await L.pollConsole()

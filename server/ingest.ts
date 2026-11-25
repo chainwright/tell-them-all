@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import type { Db } from './db.ts'
 import type { TgMessage, TgUpdate } from './telegram/types.ts'
 import type { Answerer, Triage } from './answers.ts'
@@ -372,6 +373,15 @@ export function retriageOpenCards(db: Db, answer: Answerer, nowS = Math.floor(Da
   return changed
 }
 
+/** This customer's token for the "get updates" link: random, made once, never their chat id. */
+export function orderToken(db: Db, chatId: number, nowS: number): string {
+  const have = db.prepare(`SELECT token FROM order_links WHERE chat_id = ?`).get(chatId) as { token: string } | undefined
+  if (have) return have.token
+  const token = randomBytes(12).toString('base64url') // 16 characters of A-Z a-z 0-9 _ -, all allowed in a deep link
+  db.prepare(`INSERT INTO order_links (token, chat_id, created_at) VALUES (?, ?, ?)`).run(token, chatId, nowS)
+  return token
+}
+
 function upsertOrderCard(
   db: Db,
   chatId: number,
@@ -384,7 +394,7 @@ function upsertOrderCard(
   lang: Lang = 'en',
   itemLocal = signal.item,
 ): number {
-  const link = `t.me/${botUsername}?start=c${chatId}`
+  const link = `t.me/${botUsername}?start=${orderToken(db, chatId, now)}`
   const draft = orderDraft(firstName, itemLocal, link, lang)
   // Same item again in this chat (e.g. "I'll take the blue one" then "paid"): update, don't duplicate.
   const open = db

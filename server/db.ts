@@ -70,6 +70,13 @@ CREATE TABLE IF NOT EXISTS bot_subscribers (
   started_at INTEGER NOT NULL,
   start_payload TEXT
 );
+-- The "get updates" link in an order confirmation: t.me/<bot>?start=<token>. The token is random,
+-- one per customer, so the link shows nothing about the customer (no Telegram chat id).
+CREATE TABLE IF NOT EXISTS order_links (
+  token TEXT PRIMARY KEY,
+  chat_id INTEGER NOT NULL UNIQUE,
+  created_at INTEGER NOT NULL
+);
 -- One-to-many updates ("batch shipped"). Times in milliseconds.
 CREATE TABLE IF NOT EXISTS fanouts (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

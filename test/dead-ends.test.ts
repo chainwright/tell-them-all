@@ -440,3 +440,27 @@ test('STOP: a question asked before it gets no reply from here; a question asked
   assert.equal(getCard(s.db, late.c!.id)!.channel, 'chat')
   assert.equal((await send(s, late.c!.id)).ok, true, 'her own new question is answered')
 })
+
+// ---- P1: the order link carries an opaque token, not the customer's Telegram chat id ----
+
+test('the "updates" link in an order confirmation has a random token, never the chat id; it is stable per customer', async () => {
+  const s = await shop({ customers: [...base.customers, { chatId: 7770001, name: 'Kai' }, { chatId: 7770002, name: 'Mia' }] })
+  const a = say(s, 7770001, "I'll take the blue mug")
+  const link = /t\.me\/demo_shop_bot\?start=([A-Za-z0-9_-]+)/.exec(a.c!.draft)
+  assert.ok(link, a.c!.draft)
+  assert.match(link[1], /^[A-Za-z0-9_-]{12,64}$/)
+  assert.doesNotMatch(a.c!.draft, /7770001/, 'no chat id in what the customer (or the glasses) see')
+  // The same customer again: the same link, so a card she already saw does not change under her.
+  const again = say(s, 7770001, 'paid!')
+  assert.ok(again.c!.draft.includes(link[1]))
+  const b = say(s, 7770002, "I'll take the green vase")
+  const other = /start=([A-Za-z0-9_-]+)/.exec(b.c!.draft)![1]
+  assert.notEqual(other, link[1])
+  // Opening the link reaches the shop bot with the token; the customer is the one who opened it.
+  const r = botSays(s, 7770001, 'Kai', `/start ${link[1]}`)
+  assert.equal(r.kind, 'bot_start')
+  const sub = s.db.prepare(`SELECT start_payload FROM bot_subscribers WHERE chat_id = 7770001`).get() as { start_payload: string }
+  assert.equal(sub.start_payload, link[1])
+  const row = s.db.prepare(`SELECT chat_id FROM order_links WHERE token = ?`).get(link[1]) as { chat_id: number }
+  assert.equal(row.chat_id, 7770001)
+})
