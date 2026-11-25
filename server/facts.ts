@@ -181,7 +181,7 @@ export type Parsed = { fact: Fact } | { refuse: string } | null
  *  - null: not an update we know.
  */
 export function parseUpdate(heard: string, ctx: { catalogue: CatalogueItem[]; customers: Customer[] }): Parsed {
-  const t = normalize(heard)
+  const t = wordsToDigits(normalize(heard))
   if (t.trim() === '') return null
   const base = { only: [] as number[], except: [] as number[], heard: heard.trim() }
 
@@ -204,7 +204,7 @@ export function parseUpdate(heard: string, ctx: { catalogue: CatalogueItem[]; cu
   const item = findItem(ctx.catalogue, t)
   if (SOLD_OUT.test(t) && item) return { fact: { ...base, kind: 'sold_out', item } }
   if (BACK.test(t) && item && !SHIPPED.test(t)) {
-    const n = / (\d+) (left|more|of them|pieces|шт|штук|залишилось|осталось)? /.exec(t)
+    const n = / (\d+)(?: (?:left|more|of them|pieces|шт|штук|залишилось|осталось))? /.exec(t)
     return { fact: { ...base, kind: 'back', item, count: n ? Number(n[1]) : undefined } }
   }
 
@@ -251,6 +251,16 @@ export function parseUpdate(heard: string, ctx: { catalogue: CatalogueItem[]; cu
 }
 
 /** The fact, or null when the phrase is not an update we know or who it is for could not be matched. */
+// Speech-to-text writes counts as words ("four left"); the rules read digits. 25 Nov 2026.
+const NUMBER_WORDS: Record<string, number> = {
+  one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, fifteen: 15, twenty: 20,
+  'один': 1, 'одна': 1, 'два': 2, 'дві': 2, 'три': 3, 'чотири': 4, "п'ять": 5, 'пʼять': 5, 'шість': 6, 'сім': 7, 'вісім': 8, "дев'ять": 9, 'десять': 10,
+  'две': 2, 'четыре': 4, 'пять': 5, 'шесть': 6, 'семь': 7, 'восемь': 8, 'девять': 9,
+}
+function wordsToDigits(t: string): string {
+  return t.replace(/[^\s]+/g, (w) => (w in NUMBER_WORDS ? String(NUMBER_WORDS[w]) : w))
+}
+
 export function parseFact(heard: string, ctx: { catalogue: CatalogueItem[]; customers: Customer[] }): Fact | null {
   const r = parseUpdate(heard, ctx)
   return r && 'fact' in r ? r.fact : null

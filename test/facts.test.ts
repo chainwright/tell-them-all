@@ -50,3 +50,16 @@ test('sold out, back in stock, pickup closed', () => {
 test('not a fact: no guess', () => {
   for (const s of ['', 'hello there', 'sold out', 'how much is shipping to Germany', 'thanks']) assert.equal(p(s), null, s)
 })
+
+// 25 Nov 2026 (video): whisper writes numbers as words, so "four left" by voice lost the count
+// and everyone who asked was told instead of the first four.
+test('back in stock: a count said as a word is the same as digits (en, uk, ru)', () => {
+  for (const [s, n] of [
+    ['blue mugs are back in stock, four left', 4], ['Blue mugs back. Four left.', 4], ['green vase back in stock, twelve left', 12],
+    ['зелена ваза знову є, залишилось чотири', 4], ['зелёная ваза снова есть, осталось три', 3],
+  ] as const) {
+    const f = p(s)
+    assert.equal(f?.kind, 'back', s)
+    assert.equal(f?.count, n, s)
+  }
+})
