@@ -116,3 +116,14 @@ test('fan-out card, cold: nothing sent yet, one message as they get it, tracking
   // The same on the summary after the preview.
   assert.equal(view({ ...s, screen: { name: 'preview', id: 5, index: 5 } }).listUnderText, true)
 })
+
+// 25 Nov 2026 (video): with no customer card but an update not sent yet, the header said
+// "0 customers waiting · tap one to answer" above it.
+test('the list header names an unsent update instead of "0 customers waiting"', () => {
+  const s: State = { screen: { name: 'inbox' }, cards: [], fanouts: [batch], shopConnected: true }
+  const head = view(s).text.split('\n')[0]
+  assert.doesNotMatch(head, /^0 customers/)
+  assert.match(head, /^1 update not sent yet/)
+  const both: State = { screen: { name: 'inbox' }, cards: [card(1)], fanouts: [batch], shopConnected: true }
+  assert.match(view(both).text.split('\n')[0], /^1 customer waiting · 1 update not sent/)
+})

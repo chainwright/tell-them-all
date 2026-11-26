@@ -849,7 +849,11 @@ export function view(state: State, now = Date.now()): View {
       }
       const waiting = new Set(state.cards.filter((c) => c.status !== 'later').map((c) => c.chatId)).size
       const later = state.cards.filter((c) => c.status === 'later').length
-      const head = `${waiting} customer${waiting === 1 ? '' : 's'} waiting${later ? ` · ${later} later` : ''} · tap one to answer`
+      const unsent = fanouts.filter((f) => f.status === 'draft' || f.status === 'later').length
+      const upd = unsent ? `${unsent} update${unsent === 1 ? '' : 's'} not sent yet` : ''
+      const head = waiting
+        ? `${waiting} customer${waiting === 1 ? '' : 's'} waiting${upd ? ` · ${upd}` : ''}${later ? ` · ${later} later` : ''} · tap one to answer`
+        : upd ? `${upd} · tap it to look${later ? ` · ${later} later` : ''}` : `${later} later · tap one to answer`
       const labels = [...fanouts.map(fanoutLabel), ...state.cards.map(inboxLabel)]
       const pg = inboxPage(labels.length, s.page ?? 0)
       const items = [...labels.slice(pg.from, pg.to), ...(pg.more ? [pg.more] : []), SAY_ROW]
