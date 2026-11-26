@@ -470,11 +470,31 @@ function ingestBotMessage(db: Db, m: TgMessage, opts: IngestOptions = {}): Inges
     db.prepare(`DELETE FROM optouts WHERE chat_id = ?`).run(chatId)
     return { kind: 'start', reply: { chatId, text: updatesOnText(langFor(db, chatId, theirs())) } }
   }
-  db.prepare(`INSERT OR IGNORE INTO messages (chat_id, tg_message_id, direction, via, text, date) VALUES (?, ?, 'in', 'bot', ?, ?)`).run(
+  const ins = db.prepare(`INSERT OR IGNORE INTO messages (chat_id, tg_message_id, direction, via, text, date) VALUES (?, ?, 'in', 'bot', ?, ?)`).run(
     chatId,
     m.message_id,
     text,
     m.date,
   )
+  // A customer who writes in the shop-bot chat (e.g. after a note the bot sent) gets a card like one
+  // in her own chat; the reply then goes through the bot. Media without text: a card too.
+  if (!ins.changes) return { kind: 'ignored' }
+  const messageRowId = Number(ins.lastInsertRowid)
+  const firstName = m.chat.first_name ?? m.from?.first_name ?? 'there'
+  db.prepare(
+    `INSERT INTO chats (chat_id, business_connection_id, first_name, username) VALUES (?, NULL, ?, ?)
+     ON CONFLICT(chat_id) DO UPDATE SET first_name = excluded.first_name, username = COALESCE(excluded.username, chats.username)`,
+  ).run(chatId, firstName, m.chat.username ?? null)
+  if (!text.trim()) {
+    const cardId = upsertMediaCard(db, chatId, messageRowId, mediaKind(m), now)
+    return { kind: 'incoming', cardId, intent: 'media' }
+  }
+  if (opts.answer) {
+    const recent = (db.prepare(`SELECT text FROM messages WHERE chat_id = ? AND direction = 'in' AND id < ? ORDER BY id DESC LIMIT 5`).all(chatId, messageRowId) as Array<{ text: string }>).map((r) => r.text)
+    const tri = opts.answer(db, chatId, firstName, text, recent, now)
+    if (tri.kind === 'ack') return { kind: 'incoming', intent: 'ack' }
+    const cardId = upsertQuestionCard(db, chatId, messageRowId, text, tri, now)
+    return { kind: 'incoming', cardId, intent: `${tri.kind}:${tri.topic}` }
+  }
   return { kind: 'ignored' }
 }
