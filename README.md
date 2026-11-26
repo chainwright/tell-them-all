@@ -4,6 +4,8 @@ For one-person shops that sell through Telegram. Say one phrase on Even Realitie
 
 **Who it is for, and what is not there yet.** A person who makes and sells things alone (ceramics, candles, baking, 3D prints), takes orders in Telegram chats, and answers "is it still available?" and "has mine shipped?" with their hands busy. We have no named seller: nobody outside our team has used it, and the picture of that day comes from our desk research of 18-19 Nov (what sellers post about their day, much of it read second-hand), not from an interview. Everything below was built and tested in the Even Hub simulator with a fake Telegram, plus one run on a real Telegram Business connection with our own accounts (see "What ran live"). No G2 hardware, no real customer, no real microphone yet.
 
+**Demo video (1:56):** https://youtu.be/ckpQBYfiy6w. The people, their view and the voices in it are AI-generated; the glasses display is a real recording of the Even Hub simulator, composited into the shot; the Telegram chats are mock-ups of our test run.
+
 Entry for the Even Realities "Heads Up" hackathon (DoraHacks, 23–29 Nov 2026). Track 01 Messaging & News, plus Best Telegram integration.
 Author: Elite Product LLC.
 
@@ -240,6 +242,8 @@ The glasses app talks to one origin only. It is set once in `tta.config.json`:
 - The origin is an `sslip.io` name (it resolves to the server's IP, so Let's Encrypt can issue a certificate without a domain of our own). Moving to a shop's own domain = change `backendOrigin`, `npm run manifest`, point the domain at the server, set `PUBLIC_URL`, register the webhook again.
 
 ### Live server (real Telegram bot)
+
+The demo video (https://youtu.be/ckpQBYfiy6w) was recorded against a local server with a fake Telegram, not against this live server.
 
 What runs now (25 Nov 2026):
 
